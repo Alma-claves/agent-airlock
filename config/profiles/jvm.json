@@ -1,0 +1,26 @@
+{
+  "sandbox": {
+    "excludedCommands": [
+      "./gradlew *"
+    ],
+    "network": {
+      "allowedDomains": [
+        "services.gradle.org",
+        "downloads.gradle.org",
+        "plugins.gradle.org",
+        "plugins-artifacts.gradle.org",
+        "repo.maven.apache.org",
+        "repo1.maven.org"
+      ]
+    }
+  },
+  "permissions": {
+    "allow": [
+      "Bash(./gradlew *)"
+    ],
+    "deny": [
+      "Bash(./gradlew *flyway*)",
+      "Bash(./gradlew *publish*)"
+    ]
+  }
+}

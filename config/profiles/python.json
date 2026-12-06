@@ -1,0 +1,22 @@
+{
+  "sandbox": {
+    "filesystem": {
+      "allowRead": [
+        "~/.cache/pip",
+        "~/Library/Caches/pip",
+        "~/.cache/uv"
+      ],
+      "allowWrite": [
+        "~/.cache/pip",
+        "~/Library/Caches/pip",
+        "~/.cache/uv"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "pypi.org",
+        "files.pythonhosted.org"
+      ]
+    }
+  }
+}

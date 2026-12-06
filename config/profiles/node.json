@@ -1,0 +1,31 @@
+{
+  "sandbox": {
+    "filesystem": {
+      "allowRead": [
+        "~/.nvm/versions/node",
+        "~/.npm",
+        "~/.cache/yarn",
+        "~/Library/Caches/Yarn",
+        "~/.cache/pnpm",
+        "~/.local/share/pnpm",
+        "~/Library/pnpm",
+        "~/.cache/node/corepack"
+      ],
+      "allowWrite": [
+        "~/.npm/_cacache",
+        "~/.npm/_logs",
+        "~/.cache/yarn",
+        "~/Library/Caches/Yarn",
+        "~/.cache/pnpm",
+        "~/.local/share/pnpm/store",
+        "~/Library/pnpm/store"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "registry.npmjs.org",
+        "registry.yarnpkg.com"
+      ]
+    }
+  }
+}

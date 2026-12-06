@@ -1,0 +1,23 @@
+{
+  "sandbox": {
+    "filesystem": {
+      "allowRead": [
+        "~/go/pkg/mod",
+        "~/.cache/go-build",
+        "~/Library/Caches/go-build"
+      ],
+      "allowWrite": [
+        "~/go/pkg/mod",
+        "~/.cache/go-build",
+        "~/Library/Caches/go-build"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "proxy.golang.org",
+        "sum.golang.org",
+        "storage.googleapis.com"
+      ]
+    }
+  }
+}

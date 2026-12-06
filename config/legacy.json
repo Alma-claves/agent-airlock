@@ -1,0 +1,8 @@
+{
+  "sandbox": {
+    "excludedCommands": [
+      "gh *",
+      "docker *"
+    ]
+  }
+}

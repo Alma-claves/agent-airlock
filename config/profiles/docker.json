@@ -1,0 +1,46 @@
+{
+  "sandbox": {
+    "excludedCommands": [
+      "docker ps*",
+      "docker logs *",
+      "docker inspect *",
+      "docker images*",
+      "docker compose ps*",
+      "docker compose logs *"
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(docker ps*)",
+      "Bash(docker logs *)",
+      "Bash(docker inspect *)",
+      "Bash(docker images*)",
+      "Bash(docker compose ps*)",
+      "Bash(docker compose logs *)"
+    ],
+    "deny": [
+      "Bash(docker run *)",
+      "Bash(docker exec *)",
+      "Bash(docker compose up*)",
+      "Bash(docker compose run *)",
+      "Bash(docker compose exec *)",
+      "Bash(docker compose down*)",
+      "Bash(docker compose build*)",
+      "Bash(docker rm *)",
+      "Bash(docker stop *)",
+      "Bash(docker build *)",
+      "Bash(docker pull *)",
+      "Bash(docker push *)",
+      "Bash(docker start *)",
+      "Bash(docker restart *)",
+      "Bash(docker kill *)",
+      "Bash(docker cp *)",
+      "Bash(docker rmi *)",
+      "Bash(docker volume *)",
+      "Bash(docker network *)",
+      "Bash(docker system *)",
+      "Bash(docker image *)",
+      "Bash(docker container *)"
+    ]
+  }
+}

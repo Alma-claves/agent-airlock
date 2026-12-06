@@ -1,0 +1,9 @@
+{
+  "sandbox": {
+    "network": {
+      "allowMachLookup": [
+        "com.apple.trustd.agent"
+      ]
+    }
+  }
+}
