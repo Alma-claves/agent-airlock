@@ -1,19 +1,19 @@
 #!/bin/sh
-# MCP のツールの振り分けの一覧を読み、1 行ずつ allow.sh add で書き込む。利用者が自分のシェルで実行する。
+# MCP のツールの許可と拒否の一覧を読み、1 行ずつ allow.sh add で書き込む。利用者が自分のターミナルで実行する。
 # Claude は実行しない（設定を変えるのは利用者だけ。docs/architecture.md の原則 2）。
 #
 # 使い方:
 #   sh apply-list.sh LIST --server NAME [--dry-run] [--reason TEXT] [--settings PATH] [--home PATH]
 #   sh apply-list.sh LIST --server NAME --apply --expect SHA256 [--reason TEXT] [--settings PATH] [--home PATH]
 #
-#   LIST        振り分けの一覧のファイル
+#   LIST        許可と拒否の一覧のファイル
 #   --server    一覧が対象にするサーバーの名前（必須）。mcp__<NAME>__ で始まらない行は受け付けない
 #   --dry-run   書き込まず、allow.sh add --dry-run で何を書き込むかを示し、--apply が書き込みに使う行をすべて
 #               entries: に示してから、最後に一覧の検査値（SHA-256。expect:）を出す。既定である
 #   --apply     書き込む。--expect が要る
 #   --expect    利用者が自分のシェルで実行した --dry-run の出力の expect: の値。一覧の検査値が合わなければ、
 #               何も書き込まずに止まる。検査値は shasum -a 256 か sha256sum で求め、どちらもなければ止まる
-#   --reason    allow.sh add の --reason に渡す使い道。既定は「mcp-onboard の一覧で振り分けた」
+#   --reason    allow.sh add の --reason に渡す使い道。既定は「mcp-onboard の一覧で許可と拒否を設定した」
 #   --settings  allow.sh に渡す設定ファイル（テストのため）
 #   --home      allow.sh に渡すホームディレクトリ（テストのため）
 #
@@ -44,7 +44,7 @@ set -u
 LC_ALL=C
 export LC_ALL
 
-DEFAULT_REASON="mcp-onboard の一覧で振り分けた"
+DEFAULT_REASON="mcp-onboard の一覧で許可と拒否を設定した"
 USAGE="使い方: sh apply-list.sh LIST --server NAME [--dry-run | --apply --expect SHA256] [--reason TEXT] [--settings PATH] [--home PATH]"
 
 # スクリプトの場所は、外の道具（dirname）を使わずに求める。道具が失敗すると、作業ディレクトリを基準に

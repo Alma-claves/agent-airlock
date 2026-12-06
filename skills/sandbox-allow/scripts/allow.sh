@@ -427,12 +427,12 @@ judge_exclude() {
     fi
     case "$first" in
         */*)
-            verdict confirm "$first はパスで指したファイルであり、作業ディレクトリなどにあれば、サンドボックスの中のコマンドで書き換えてから外で動かせる。書き換えられない場所にあることを確かめる"
+            verdict confirm "$first はパスで指したファイルであり、作業ディレクトリなどにあれば、サンドボックスの中のコマンドで書き換えてからサンドボックスの外で動かせる。書き換えられない場所にあることを確かめる"
             return
             ;;
     esac
     if runs_project_code "$command_name"; then
-        verdict confirm "$command_name は、作業ディレクトリの設定ファイルやビルドの定義に書いた処理を動かせるため、外で動かすと、その処理もサンドボックスの外で動く"
+        verdict confirm "$command_name は、作業ディレクトリの設定ファイルやビルドの定義に書いた処理を動かせるため、サンドボックスの外で動かすと、その処理もサンドボックスの外で動く"
         return
     fi
     # 外で動くコマンドには、ファイルと通信の制限がかからない。接続先を引数で変えられる道具（curl など）や、
@@ -555,10 +555,10 @@ judge_mcpdeny() {
         return
     fi
     if [ "$form" = server ]; then
-        verdict refuse "サーバー単位の deny は、allow に挙げた読み取りのツールも止める（サンドボックスのルールの原則 16）。外の状態を変えるツールを、完全な名前で 1 つずつ足す"
+        verdict refuse "サーバー単位の deny は、allow に挙げた読み取りのツールも拒否する（サンドボックスのルールの原則 16）。外の状態を変えるツールを、完全な名前で 1 つずつ足す"
         return
     fi
-    verdict ok "狭める側の変更である。$1 の呼び出しは止まり、その操作は利用者がサービスの画面で行う"
+    verdict ok "狭める側の変更である。$1 の呼び出しは拒否され、その操作は利用者がサービスの画面で行う"
 }
 
 judge_mcpserver() {
@@ -755,14 +755,14 @@ check_rule() {
         # exclude の追加にまぎれて permissions.allow に入れさせない。
         if [ "$KIND" = exclude ]; then
             if ! excluded=$(sa_trim "$VALUE"); then
-                RULE_ERROR="$1 に指定した規則を、外で動かすコマンドと比べられない（${CANNOT_JUDGE}）: $2"
+                RULE_ERROR="$1 に指定した規則を、サンドボックスの外で動かすコマンドと比べられない（${CANNOT_JUDGE}）: $2"
                 return
             fi
             prefix=${excluded%" *"}
             case "$body" in
                 "$prefix" | "$prefix "*) ;;
                 *)
-                    RULE_ERROR="$1 には、外で動かすコマンド（${excluded}）の操作だけを指定する: $2"
+                    RULE_ERROR="$1 には、サンドボックスの外で動かすコマンド（${excluded}）の操作だけを指定する: $2"
                     return
                     ;;
             esac
@@ -810,7 +810,7 @@ UPDATE_FILTER='
   | reduce $allow[] as $rule (.; add_value(["permissions", "allow"]; $rule))'
 
 prepare_change() {
-    CANNOT_READ="$SETTINGS を読めない。ファイルがあることを確かめ、サンドボックスの外の自分のシェルで実行する"
+    CANNOT_READ="$SETTINGS を読めない。ファイルがあることを確かめ、自分のターミナル（サンドボックスの外）で実行する"
     cat "$SETTINGS" > "$BEFORE_RAW" 2>/dev/null || sa_die "$CANNOT_READ"
     jq -e 'type == "object"' "$BEFORE_RAW" >/dev/null 2>&1 \
         || sa_die "$SETTINGS が JSON のオブジェクトではない"
@@ -826,11 +826,11 @@ write_change() {
     # 設定ファイルがシンボリックリンクなら、リンクを保つために実体に書き込む。
     target=$(sa_resolve "$SETTINGS") && [ -n "$target" ] || sa_die "$SETTINGS のシンボリックリンクを解決できない"
     if ! backup=$(sa_backup "$target") || [ -z "$backup" ]; then
-        sa_die "$target のバックアップを作れない。サンドボックスの外の自分のシェルで実行する"
+        sa_die "$target のバックアップを作れない。自分のターミナル（サンドボックスの外）で実行する"
     fi
     sa_out backup "$backup"
     sa_write_atomic "$target" "$AFTER" \
-        || sa_die "$target に書き込めない。サンドボックスの外の自分のシェルで実行する"
+        || sa_die "$target に書き込めない。自分のターミナル（サンドボックスの外）で実行する"
     if ! jq empty "$target" 2>/dev/null; then
         if sa_write_atomic "$target" "$BEFORE_RAW"; then
             sa_die "書き込みを確かめられなかったため、元に戻した"

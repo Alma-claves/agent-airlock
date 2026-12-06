@@ -69,7 +69,7 @@ output=$(install_run --os Linux --dry-run)
 assert_eq "dry-run: 成功する" 0 "$?"
 assert_contains "dry-run: 差分を示す" "$output" '"enabled": true'
 assert_contains "dry-run: スキル mcp-onboard の配置先を示す" "$output" "would_install: $INSTALL_HOME/.claude/skills/mcp-onboard"
-assert_contains "dry-run: MCP のツールが allow に挙げるまで止まることを知らせる" "$(install_field "$output" notice)" "mcp-allow-hook.sh が止めます"
+assert_contains "dry-run: MCP のツールが allow に挙げるまで拒否されることを知らせる" "$(install_field "$output" notice)" "mcp-allow-hook.sh が呼び出しを拒否します"
 if [ -e "$INSTALL_HOME/.claude" ]; then fail "dry-run: 何も作らない"; else pass; fi
 
 # プロファイル。

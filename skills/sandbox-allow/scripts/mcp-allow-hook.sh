@@ -16,7 +16,7 @@
 # ときも deny を返す。
 # 読むのは設定ファイルだけであり、書き込みも通信もしない。常に終了コード 0 を返す。
 
-FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"MCP のツールを許可しているかを判定できなかったため、この呼び出しを止めました。設定ファイルが読めるか、jq があるか、CLAUDE_CONFIG_DIR で設定の場所を ~/.claude から変えていないかを利用者が確かめてください。"}}'
+FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"MCP のツールを許可しているかを判定できなかったため、この呼び出しを拒否しました。設定ファイルが読めるか、jq があるか、CLAUDE_CONFIG_DIR で設定の場所を ~/.claude から変えていないかを利用者が確かめてください。"}}'
 
 deny_fallback() {
     printf '%s\n' "$FALLBACK_DENY"
@@ -131,8 +131,8 @@ ALLOW_COMMAND="sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add"
 jq -cn --arg tool "$TOOL_NAME" --arg allow_cmd "$ALLOW_COMMAND mcpallow $QUOTED_TOOL --reason \"<使い道>\" --yes" \
     --arg deny_cmd "$ALLOW_COMMAND mcpdeny $QUOTED_TOOL --reason \"<使い道>\"" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-  permissionDecisionReason: ("MCP のツール " + $tool + " は、ユーザー設定か管理設定の permissions.allow に挙がっていないため止めました。"
-    + "外の状態を変えないツールで、今後も使うなら、利用者が Claude Code の外の自分のシェルで次を実行し、~/.claude/settings.json の permissions.allow に足します: "
+  permissionDecisionReason: ("MCP のツール " + $tool + " は、ユーザー設定か管理設定の permissions.allow に挙がっていないため拒否しました。"
+    + "外の状態を変えないツールで、今後も使うなら、利用者が自分のターミナルで次を実行し、~/.claude/settings.json の permissions.allow に足します: "
     + $allow_cmd + "。"
     + "外の状態を変えるツールは、次で permissions.deny に足し、その操作は利用者がサービスの画面で行います: " + $deny_cmd + "。"
     + "どちらにするかは利用者が決めます。プロジェクトの .claude/settings.json の allow は数えません。同じ呼び出しを繰り返さず、利用者に伝えてください。")}}' \

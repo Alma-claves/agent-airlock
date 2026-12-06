@@ -95,7 +95,7 @@ assert_eq "--apply: 終了コード 0" 0 "$?"
 assert_eq "--apply: mcpallow を allow に書き込む" '["mcp__example__get_item"]' "$(onboard_allow)"
 assert_eq "--apply: mcpdeny を deny に書き込む" '["mcp__example__create_item"]' "$(onboard_deny)"
 assert_contains "--apply: 書き込んだと示す" "$output" "written: yes"
-assert_contains "--apply: 既定の使い道を記録する" "$(cat "$ONBOARD_HOME/.claude/sandbox-allow.log")" "mcp-onboard の一覧で振り分けた"
+assert_contains "--apply: 既定の使い道を記録する" "$(cat "$ONBOARD_HOME/.claude/sandbox-allow.log")" "mcp-onboard の一覧で許可と拒否を設定した"
 if ls "$ONBOARD_HOME/.claude/" | grep -q 'settings.json.bak'; then pass; else fail "--apply: allow.sh add のバックアップを作る"; fi
 
 # やり直しても重複しない。
@@ -291,20 +291,20 @@ assert_empty "apply-list.sh: 変数の直後に ASCII 以外の文字を置か�
 
 # スキルの文書。
 ONBOARD_SKILL=$(cat skills/mcp-onboard/SKILL.md)
-for stage in "段階 1: 信頼のレビュー" "段階 2: 追加と認証" "段階 3: 振り分けの一覧" "段階 4: まとめて書き込み" "段階 5: 確かめ"; do
+for stage in "段階 1: 信頼のレビュー" "段階 2: 追加と認証" "段階 3: 許可と拒否の一覧" "段階 4: まとめて書き込み" "段階 5: 確かめ"; do
     assert_contains "SKILL.md: $stage がある" "$ONBOARD_SKILL" "## $stage"
 done
-assert_contains "SKILL.md: 基本の流れ（使うときに振り分ける）の節がある" "$ONBOARD_SKILL" "## 基本の流れ: 使うときに振り分ける"
-assert_contains "SKILL.md: 基本の流れで、止められたツールを拒否の理由のコマンドで振り分ける" "$ONBOARD_SKILL" "allow.sh add mcpallow mcp__example__get_item"
-assert_contains "SKILL.md: 段階 2 の終わりに、まとめて振り分けられることを示す" "$ONBOARD_SKILL" "『mcp-onboard でまとめて振り分けたい。example』と頼む"
+assert_contains "SKILL.md: 基本の流れ（使うときに許可か拒否を設定する）の節がある" "$ONBOARD_SKILL" "## 基本の流れ: 使うときに許可か拒否を設定する"
+assert_contains "SKILL.md: 基本の流れで、止められたツールを拒否の理由のコマンドで許可か拒否に設定する" "$ONBOARD_SKILL" "allow.sh add mcpallow mcp__example__get_item"
+assert_contains "SKILL.md: 段階 2 の終わりに、まとめて設定できることを示す" "$ONBOARD_SKILL" "『mcp-onboard でまとめて振り分けたい。example』と頼む"
 assert_contains "SKILL.md: 基本の流れで、どちらにするかを Claude が決めない" "$ONBOARD_SKILL" "どちらにするかは Claude が決めない"
 assert_contains "SKILL.md: 基本の流れで、分からないものは mcpdeny にする" "$ONBOARD_SKILL" "分からないものは \`mcpdeny\` にする"
 assert_contains "SKILL.md: 基本の流れで、説明文はツールの定義から取る" "$ONBOARD_SKILL" "ツールの定義にある説明文"
-assert_contains "SKILL.md: まとめて振り分ける手順の節がある" "$ONBOARD_SKILL" "## まとめて振り分ける手順（選ばれたときだけ）"
-assert_contains "SKILL.md: まとめて振り分ける手順は、選ばれたときだけ進む" "$ONBOARD_SKILL" "この手順を選んだときだけ進む。選ばれていないときは、段階 3 に進まず"
-# 節の順は、段階 2、基本の流れ、まとめて振り分ける手順、段階 3 である。
-assert_eq "SKILL.md: 基本の流れが段階 2 とまとめて振り分ける手順の間にある" \
-    "## 段階 2: 追加と認証（利用者）|## 基本の流れ: 使うときに振り分ける|## まとめて振り分ける手順（選ばれたときだけ）|## 段階 3: 振り分けの一覧" \
+assert_contains "SKILL.md: まとめて設定する手順の節がある" "$ONBOARD_SKILL" "## まとめて設定する手順（選ばれたときだけ）"
+assert_contains "SKILL.md: まとめて設定する手順は、選ばれたときだけ進む" "$ONBOARD_SKILL" "この手順を選んだときだけ進む。選ばれていないときは、段階 3 に進まず"
+# 節の順は、段階 2、基本の流れ、まとめて設定する手順、段階 3 である。
+assert_eq "SKILL.md: 基本の流れが段階 2 とまとめて設定する手順の間にある" \
+    "## 段階 2: 追加と認証（利用者）|## 基本の流れ: 使うときに許可か拒否を設定する|## まとめて設定する手順（選ばれたときだけ）|## 段階 3: 許可と拒否の一覧" \
     "$(printf '%s\n' "$ONBOARD_SKILL" | grep -E '^## (段階 [23]|基本の流れ|まとめて)' | tr '\n' '|' | sed 's/|$//')"
 assert_contains "SKILL.md: 一覧の説明の行に見立てを添える" "$ONBOARD_SKILL" "\`guess: read\`（読み取りと読める）"
 assert_contains "SKILL.md: 見立てで行を変えない" "$ONBOARD_SKILL" "見立ては説明の行にだけ書き、行そのものは変えない"
@@ -316,8 +316,8 @@ mcpdeny mcp__example__get_item"
 assert_contains "SKILL.md: 一覧のファイルは ASCII だけで書く" "$ONBOARD_SKILL" "すべての行を ASCII の印字できる文字とタブだけで書く"
 assert_empty "SKILL.md: 例の一覧が ASCII だけである" \
     "$(printf '%s\n' "$ONBOARD_SKILL" | sed -n '/^# mcp-onboard: proposed split/,/^\`\`\`$/p' | LC_ALL=C grep -n '[^ -~	]')"
-# 段階 4: expect の値は、利用者が自分のシェルで実行した既定の実行の出力から取る。
-assert_contains "SKILL.md: expect の値は利用者の既定の実行の出力から取る" "$ONBOARD_SKILL" "利用者が自分のシェルで実行した 1 行目の出力の \`expect:\` の値に置き換える"
+# 段階 4: expect の値は、利用者が自分のターミナルで実行した既定の実行の出力から取る。
+assert_contains "SKILL.md: expect の値は利用者の既定の実行の出力から取る" "$ONBOARD_SKILL" "利用者が自分のターミナルで実行した 1 行目の出力の \`expect:\` の値に置き換える"
 assert_contains "SKILL.md: Claude は expect の値を示さない" "$ONBOARD_SKILL" "Claude は \`expect:\` の値を示さない"
 
 # 場所を求める処理の写しの数を書いた注記は、5 か所の一覧である。

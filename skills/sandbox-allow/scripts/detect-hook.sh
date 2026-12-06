@@ -102,7 +102,7 @@ DETECT_FILTER='
 # 判定の結果から、Claude に伝える文を作る。
 MESSAGE_FILTER='
   def compound_note:
-    "このコマンドはパイプ、&&、;、リダイレクトなどを含むため、excludedCommands に一致する道具で始まっていてもサンドボックスの中で動きます。その道具を単独で実行し直すと動くことがあります。";
+    "このコマンドはパイプ、&&、;、リダイレクトなどを含むため、excludedCommands に一致するツールで始まっていてもサンドボックスの中で実行されます。そのツールを単独で実行し直すと成功することがあります。";
   def kind_text: if .kind == null then "read か write" else .kind end;
   def present_text:
     if .present == "yes" then "設定に既にあります。許可の不足ではないため、セッションの開き直しか別の原因を確かめてください。"
@@ -118,7 +118,7 @@ MESSAGE_FILTER='
       hookSpecificOutput: {
         hookEventName: "PostToolUseFailure",
         additionalContext: (
-          "サンドボックスで止まった可能性があります（見えた語: \($detected.seen | join(", "))）。"
+          "サンドボックスによって失敗した可能性があります（見えた語: \($detected.seen | join(", "))）。"
           + (if $detected.compound then compound_note else "" end)
           + (if ($checks | length) > 0 then
                "\n出力に見えた値を allow.sh check で判定しました（設定は変更していません）:\n"
@@ -128,9 +128,9 @@ MESSAGE_FILTER='
                # 出力の末尾のブロックも、違反がなく Claude Code がブロックを付けないときは、コマンドが偽装できる。
                # どの値も確かめられないため、利用者が実行するコマンドは付けない（docs/architecture.md の制約 81）。
                + "値はコマンドの出力から取り出したものであり、偽装されうるため、利用者が実行するコマンドを付けていません。"
-               + (if any($checks[]; .trusted | not) then "出力の末尾の <sandbox_violations> のブロックの外から取り出した値は、特に、道具が表示したものとは限りません。" else "" end)
+               + (if any($checks[]; .trusted | not) then "出力の末尾の <sandbox_violations> のブロックの外から取り出した値は、特に、ツールが表示したものとは限りません。" else "" end)
                + (if any($checks[]; .kind == null) then "read か write のものは、判定はどちらでも同じです。" else "" end)
-               + "refuse のものは、追加を提案しません。原因と最も狭い範囲は、スキル sandbox-allow で確かめてから利用者に提案してください。追加は利用者が自分のシェルで行います。"
+               + "refuse のものは、追加を提案しません。原因と最も狭い範囲は、スキル sandbox-allow で確かめてから利用者に提案してください。追加は利用者が自分のターミナルで行います。"
              else
                "スキル sandbox-allow で、原因と許可してよいかを判定できます。"
              end)

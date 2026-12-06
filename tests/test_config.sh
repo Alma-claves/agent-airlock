@@ -91,6 +91,9 @@ assert_empty "base.json: git fetch と git pull を引数つきの形で外に�
 # gh auth status は --show-token でトークンを表示する。
 assert_empty "base.json: gh auth を外に出さず、allow に置かない" \
     "$(jq -r '(.sandbox.excludedCommands + .permissions.allow)[] | select(test("gh auth"))' config/base.json)"
+# 履歴の書き換えは利用者に残す。git reset --soft と git commit を続けると、commit --amend と同じことができる。
+assert_eq "base.json: commit --amend と reset --soft の両方を deny に置く" 4 \
+    "$(jq '[.permissions.deny[] | select(. == "Bash(git commit --amend*)" or . == "Bash(git * commit --amend*)" or . == "Bash(git reset --soft*)" or . == "Bash(git * reset --soft*)")] | length' config/base.json)"
 # MCP のフックが起動に失敗したとき（スクリプトがないなど）は、ツールを止める。
 assert_eq "base.json: MCP のフックが失敗したら止める" true \
     "$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command | endswith(" || exit 2")] | all' config/base.json)"

@@ -209,7 +209,7 @@ build_manifest() {
 # MCP のフック（mcp-allow-hook.sh）は、ユーザー設定か管理設定の permissions.allow にないツールを止める。
 # 導入すると、今使っている MCP のツールも allow に挙げるまで止まるため、導入のたびに知らせる。
 notice_mcp_hook() {
-    sa_out notice "MCP のツールは、~/.claude/settings.json（か管理設定）の permissions.allow に完全な名前（mcp__<サーバー>__<ツール>）か mcp__<サーバー>__* で挙げるまで、フック mcp-allow-hook.sh が止めます。今使っている MCP のツールのうち、外の状態を変えないものは sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add mcpallow <ツールの名前> --reason <使い道> --yes で allow に、変えるものは add mcpdeny <ツールの名前> --reason <使い道> で deny に足してください。接続してよい遠隔のサーバーは、check mcpserver <URL> で判定の理由を読み、足すと決めたら、出力の command の行のコマンドで allowedMcpServers に足せます。MCP サーバーを新しく導入するときと、ツールをまとめて振り分けるときは、Claude Code でスキル mcp-onboard を使えます（信頼のレビュー、振り分けの一覧の作成、一覧を読んで allow.sh add を呼ぶ ~/.claude/skills/mcp-onboard/scripts/apply-list.sh）。プロジェクトの .claude/settings.json の allow は数えません"
+    sa_out notice "MCP のツールは、~/.claude/settings.json（か管理設定）の permissions.allow に完全な名前（mcp__<サーバー>__<ツール>）か mcp__<サーバー>__* で挙げるまで、フック mcp-allow-hook.sh が呼び出しを拒否します。今使っている MCP のツールのうち、外の状態を変えないものは sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add mcpallow <ツールの名前> --reason <使い道> --yes で allow に、変えるものは add mcpdeny <ツールの名前> --reason <使い道> で deny に足してください。接続してよい遠隔のサーバーは、check mcpserver <URL> で判定の理由を読み、足すと決めたら、出力の command の行のコマンドで allowedMcpServers に足せます。MCP サーバーを新しく導入するときと、複数のツールの許可と拒否をまとめて設定するときは、Claude Code でスキル mcp-onboard を使えます（信頼のレビュー、許可と拒否の一覧の作成、一覧を読んで allow.sh add を呼ぶ ~/.claude/skills/mcp-onboard/scripts/apply-list.sh）。プロジェクトの .claude/settings.json の allow は数えません"
 }
 
 warn_ask_rules() {
@@ -232,7 +232,7 @@ write_settings() {
     else
         SETTINGS_TARGET=$SETTINGS
     fi
-    sa_write_atomic "$SETTINGS_TARGET" "$1" || sa_die "$SETTINGS_TARGET に書き込めません。Claude Code の外の、自分のシェルで実行してください"
+    sa_write_atomic "$SETTINGS_TARGET" "$1" || sa_die "$SETTINGS_TARGET に書き込めません。自分のターミナルで実行してください"
     if ! jq empty "$SETTINGS_TARGET" 2>/dev/null; then
         restore_settings
         sa_die "書き込みを確かめられなかったため、元に戻しました"

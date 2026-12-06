@@ -181,7 +181,7 @@ for rule in 'Bash(*)' '*' '' 'Bash()' 'Read(~/.ssh/**)' 'bash *' 'Bash(python3 *
     assert_eq "add: --allow [$rule] は断る" 1 "$?"
 done
 output=$(allow_add exclude 'terraform *' --reason "x" --deny 'terraform apply *' --allow 'Bash(rm *)' --yes)
-assert_contains "add: --allow が外に出すコマンドの操作でなければ、その理由を示す" "$(allow_field "$output" reason)" "外で動かすコマンド（terraform *）の操作だけ"
+assert_contains "add: --allow が外に出すコマンドの操作でなければ、その理由を示す" "$(allow_field "$output" reason)" "サンドボックスの外で動かすコマンド（terraform *）の操作だけ"
 for rule in 'Bash(*)' '*' '' 'Bash()' 'Read(~/.ssh/**)'; do
     allow_add exclude 'terraform *' --reason "x" --deny "$rule" >/dev/null 2>&1
     assert_eq "add: --deny [$rule] は断る" 1 "$?"
@@ -575,7 +575,7 @@ assert_contains "mcpallow: deny にある名前は、その理由を示す" \
 assert_eq "mcpdeny: deny にある名前は present を yes にする" yes \
     "$(allow_field "$(allow_check mcpdeny mcp__example__delete_item)" present)"
 assert_contains "mcpdeny: サーバー単位の deny を断る理由を示す" \
-    "$(allow_field "$(allow_check mcpdeny 'mcp__example__*')" reason)" "読み取りのツールも止める"
+    "$(allow_field "$(allow_check mcpdeny 'mcp__example__*')" reason)" "読み取りのツールも拒否する"
 assert_contains "mcpserver: allowedMcpServers がないときは、ほかのサーバーに接続できなくなることを示す" \
     "$(allow_field "$(allow_check mcpserver https://mcp.example.com/mcp)" reason)" "これ以外のすべての MCP サーバーに接続できなくなる"
 assert_contains "mcpserver: * を含む URL は、一致する範囲を示す" \

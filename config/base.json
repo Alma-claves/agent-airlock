@@ -105,6 +105,8 @@
       "Bash(git * push *)",
       "Bash(git reset --hard*)",
       "Bash(git * reset --hard*)",
+      "Bash(git reset --soft*)",
+      "Bash(git * reset --soft*)",
       "Bash(git clean*)",
       "Bash(git * clean*)",
       "Bash(git branch -d *)",
