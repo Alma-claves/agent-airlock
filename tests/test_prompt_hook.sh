@@ -16,12 +16,15 @@ assert_eq "問いのフック: イベント名を返す" PermissionRequest "$(pr
 assert_eq "問いのフック: 自動承認のモードの Bash の問いを拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
 
 message=$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.message)
-assert_contains "問いのフック: 書き直しを案内する" "$message" "書き直して"
-assert_contains "問いのフック: 利用者の実行を案内する" "$message" "!"
-assert_contains "問いのフック: スキルを案内する" "$message" "sandbox-allow"
-assert_contains "問いのフック: 許可されるスキルのスクリプトの形を案内する" "$message" "~/.claude/skills/<名前>/scripts/"
+assert_eq "問いのフック: 拒否の文を短い決まった文にする" "承認プロンプトの代わりに拒否しました。ルールの『拒否される形のコマンド』に従って書き直すか、利用者が ! で実行する 1 行を示してください。" "$message"
+assert_contains "問いのフック: ルールの節を示す" "$message" "『拒否される形のコマンド』"
+assert_contains "問いのフック: 利用者の実行を案内する" "$message" "! で実行する 1 行"
 assert_not_contains "問いのフック: 提案がなければ判定しない" "$message" "判定しました"
-assert_contains "問いのフック: 形が正しいのに拒否されたときの出口を案内する" "$message" "形が正しいのに拒否されたときは、設定が許可の条件を満たしていません。同じ呼び出しを繰り返さず"
+assert_contains "ルール: 拒否の文が示す節がある" "$(cat rules/sandbox.md)" "### 拒否される形のコマンド"
+fallback=$(sed -n "s/^FALLBACK_DENY='\(.*\)'\$/\1/p" "$PROMPT_HOOK")
+assert_eq "問いのフック: 固定の文も拒否する" deny "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.behavior)"
+assert_contains "問いのフック: 固定の文もルールの節を示す" "$fallback" "『拒否される形のコマンド』"
+assert_contains "問いのフック: 固定の文は組み立てられなかったと示す" "$fallback" "組み立てられませんでした"
 
 for mode in default acceptEdits plan dontAsk bypassPermissions; do
     assert_empty "問いのフック: $mode では何もしない" "$(prompt_run "$(prompt_request "$mode")")"
