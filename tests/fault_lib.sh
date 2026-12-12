@@ -130,6 +130,8 @@ fault_matches() {
 # すべての呼び出しが失敗する場合である。
 # FAULT_FIRST_EXPECTED があれば、1 回目の呼び出しを失敗させる場合だけ、出力がそのパターンに一致することを確かめる。
 # 1 回目の呼び出しだけが、ほかと違う結果になる処理（入力を読む前の失敗で何も返さないなど）のためである。
+# コマンドは TEST_JOBS 個まで同時に実行する。呼び出しの数は、1 回の実行ごとに別のディレクトリ（FAULT_STATE）で
+# 数える。ファイルを書き換えるコマンドは、FAULT_STATE の下のファイルだけを使う。
 fault_sweep() {
     fault_label=$1
     fault_expected=$2
@@ -139,16 +141,39 @@ fault_sweep() {
         fail "$fault_label" "失敗させる呼び出しが 1 回もない"
         return
     fi
+    fault_dir=$(mktemp -d "$FAULT_WORK/sweep.XXXXXX") || { fail "$fault_label" "作業ディレクトリを作れない"; return; }
+    fault_list=$(fault_points "$fault_total")
+    fault_running=0
+    for fault_i in $fault_list; do
+        for fault_to in "$fault_i" "$FAULT_NEVER"; do
+            (
+                FAULT_STATE="$fault_dir/$fault_i-$fault_to"
+                mkdir "$FAULT_STATE" || exit 1
+                fault_once "$fault_i" "$fault_to" "$@" > "$FAULT_STATE/output"
+                : > "$FAULT_STATE/done"
+            ) &
+            fault_running=$((fault_running + 1))
+            if [ "$fault_running" -ge "$TEST_JOBS" ]; then
+                wait
+                fault_running=0
+            fi
+        done
+    done
+    wait
     fault_bad=""
     fault_tried=0
-    for fault_i in $(fault_points "$fault_total"); do
+    for fault_i in $fault_list; do
         fault_tried=$((fault_tried + 1))
         fault_want=$fault_expected
         if [ "$fault_i" -eq 1 ] && [ -n "${FAULT_FIRST_EXPECTED:-}" ]; then
             fault_want=$FAULT_FIRST_EXPECTED
         fi
         for fault_to in "$fault_i" "$FAULT_NEVER"; do
-            fault_out=$(fault_once "$fault_i" "$fault_to" "$@")
+            if [ -f "$fault_dir/$fault_i-$fault_to/done" ]; then
+                fault_out=$(cat "$fault_dir/$fault_i-$fault_to/output")
+            else
+                fault_out="(実行が途中で終わった)"
+            fi
             fault_matches "$fault_out" "$fault_want" || fault_bad="$fault_bad [$fault_i..$fault_to: $fault_out]"
         done
     done

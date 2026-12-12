@@ -348,8 +348,16 @@ assert_eq "add: tr が失敗しても、判定した値（小文字にした接�
 allow_reset
 allow_add exclude 'terraform *' --reason x --deny 'terraform apply *' --yes >/dev/null
 ALLOW_EXPECTED=$(jq -cS . "$ALLOW_SETTINGS")
-allow_add_outcome() {
+# 下の検査は同時に実行するため、設定を書き換える 2 つの関数は、実行ごとに別のホームを使う。
+allow_own_home() {
+    ALLOW_HOME="$FAULT_STATE/home"
+    ALLOW_SETTINGS="$ALLOW_HOME/.claude/settings.json"
+    ALLOW_LOG="$FAULT_STATE/change.log"
+    mkdir -p "$ALLOW_HOME/.claude" "$ALLOW_HOME/.ssh"
     allow_reset
+}
+allow_add_outcome() (
+    allow_own_home
     (PATH="$FAULT_BIN:$PATH"; export PATH; allow_add exclude 'terraform *' --reason x --deny 'terraform apply *' --yes) >/dev/null 2>&1
     allow_actual=$(jq -cS . "$ALLOW_SETTINGS" 2>/dev/null)
     case $allow_actual in
@@ -357,7 +365,7 @@ allow_add_outcome() {
         "$ALLOW_EXPECTED") printf expected ;;
         *) printf 'other:%s' "$allow_actual" ;;
     esac
-}
+)
 # 失敗させなければ、判定した値を書く（expected）。これを確かめないと、add が何も書かない形に壊れても通る。
 FAULT_BIN="$ALLOW_WORK/fake-none"
 mkdir -p "$FAULT_BIN"
@@ -381,11 +389,11 @@ unset FAULT_BIN
 # lib.sh の関数が add の途中で失敗しても、同じく、元のままか判定した値を正しく加えたものになる。種類ごとに、
 # 失敗させずに書いた設定を expected とする。第 1 引数は検査の名前、第 2 引数より後の関数の名前を、
 # 「--」の後の add の引数で試す。
-allow_add_case() {
-    allow_reset
+allow_add_case() (
+    allow_own_home
     allow_case_script=$1
     shift
-    SANDBOX_ALLOW_LOG="$ALLOW_WORK/change.log" "$TEST_SHELL" "$allow_case_script" add "$@" \
+    SANDBOX_ALLOW_LOG="$ALLOW_LOG" "$TEST_SHELL" "$allow_case_script" add "$@" \
         --home "$ALLOW_HOME" --settings "$ALLOW_SETTINGS" >/dev/null 2>&1
     allow_actual=$(jq -cS . "$ALLOW_SETTINGS" 2>/dev/null)
     case $allow_actual in
@@ -393,7 +401,7 @@ allow_add_case() {
         "$ALLOW_CASE_EXPECTED") printf expected ;;
         *) printf 'other:%s' "$allow_actual" ;;
     esac
-}
+)
 allow_add_sweeps() {
     allow_sweep_label=$1
     shift

@@ -72,8 +72,9 @@ LONE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/prompt-lone.XXXXXX")
 cp "$PROMPT_HOOK" "$LONE_DIR/"
 output=$(prompt_request auto | "$TEST_SHELL" "$LONE_DIR/deny-prompt-hook.sh")
 assert_eq "問いのフック: lib.sh がなくても拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
-cp "$HOOK_SCRIPT" "$LONE_DIR/"
-context=$(hook_failure "Operation not permitted" | "$TEST_SHELL" "$LONE_DIR/detect-hook.sh" | jq -r .hookSpecificOutput.additionalContext)
+cp skills/sandbox-allow/scripts/detect-hook.sh "$LONE_DIR/"
+context=$(jq -cn '{hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: {command: "true"}, error: "Operation not permitted"}' \
+    | "$TEST_SHELL" "$LONE_DIR/detect-hook.sh" | jq -r .hookSpecificOutput.additionalContext)
 assert_contains "フック: lib.sh がなくても案内する" "$context" "sandbox-allow"
 rm -rf "$LONE_DIR"
 

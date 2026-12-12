@@ -134,7 +134,7 @@ sh install.sh --uninstall                # 解除する
 for s in /bin/sh /bin/dash; do TEST_SHELL="$s" "$s" tests/run.sh; done
 ```
 
-テストは一時ディレクトリの中で実行し、実際の `~/.claude` は変更しません。
+一部だけを実行するときは、`sh tests/run.sh tests/test_install.sh` のようにファイルを指定します。テストは、ファイルごとに同時に実行します。一時ディレクトリの中で動き、実際の `~/.claude` は変更しません。
 
 ## ライセンス
 
