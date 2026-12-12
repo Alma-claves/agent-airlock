@@ -1,0 +1,30 @@
+# main への PR を、このリポジトリの develop（リリース）か fix/（緊急の修正）からのものに限る。
+# 宛先を後から main に変えたときも確かめるため、edited でも動かす。
+name: base-branch
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  base-branch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: PR の宛先を確かめる
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          [ "$BASE" = main ] || exit 0
+          if [ "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then
+            case "$HEAD" in
+              develop | fix/*) exit 0 ;;
+            esac
+          fi
+          echo "::error::main への PR は develop か fix/ のブランチからだけ出せます。宛先を develop に変えてください（docs/release.md）"
+          exit 1

@@ -18,7 +18,7 @@ own_run() {
 own_copy_repo() {
     OWN_REPO="$OWN_WORK/repo$1"
     mkdir -p "$OWN_REPO"
-    cp -R install.sh config skills rules lib "$OWN_REPO/"
+    cp -R install.sh VERSION config skills rules lib "$OWN_REPO/"
 }
 
 own_run_copy() {
