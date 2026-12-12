@@ -70,6 +70,6 @@ gh pr create --base develop --title "<種類>: <何が変わるか>" --body-file
 
 | PR | ブランチと宛先 | 違うこと |
 |---|---|---|
-| リリース | `develop` から `main` | 2 章の確認では、`origin/develop` の代わりに `origin/main` を使う。変更は、両方の CHANGELOG で、すでに版の見出しの下にある。取り込んだ後に `develop` を消さない |
+| リリース | `develop` から `main` | 2 章の確認では、`origin/develop` の代わりに `origin/main` を使う。変更は、両方の CHANGELOG で、すでに版の見出しの下にある。`--base main --head develop` を付けて PR を出す。取り込んだ後に `develop` を消さない |
 | 緊急の修正 | `main` から作った `fix/<短い名前>` から `main` | 2 章の確認では、`origin/develop` の代わりに `origin/main` を使う。修正は、両方の CHANGELOG で、すでに版の見出しの下にある。`--base main` を付けて PR を出す |
-| 緊急の修正の取り込み | `main` から `develop` | 新しいブランチは作らない。中身はレビュー済みなので、本文には、どの版を取り込むかを書く。取り込んだ後に `main` を消さない |
+| 緊急の修正の取り込み | `main` から `develop` | 新しいブランチは作らない。中身はレビュー済みなので、本文には、どの版を取り込むかを書く。`--base develop --head main` を付けて PR を出す。取り込んだ後に `main` を消さない |

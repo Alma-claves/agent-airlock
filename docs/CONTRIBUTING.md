@@ -68,6 +68,6 @@ The steps are in [Release process](release.md). Only the following differs from 
 
 | PR | Branch and base | What differs |
 |---|---|---|
-| Release | From `develop` to `main` | In the checks of section 2, use `origin/main` in place of `origin/develop`. The changes are already under the heading of the version in both changelogs. Do not delete `develop` after merging |
+| Release | From `develop` to `main` | In the checks of section 2, use `origin/main` in place of `origin/develop`. The changes are already under the heading of the version in both changelogs. Open the PR with `--base main --head develop`. Do not delete `develop` after merging |
 | Hotfix | From `fix/<slug>`, created from `main`, to `main` | In the checks of section 2, use `origin/main` in place of `origin/develop`. The fix is already under the heading of the version in both changelogs. Open the PR with `--base main` |
-| Bringing a hotfix back | From `main` to `develop` | There is no new branch. The content has already been reviewed, so write in the body which version it brings back. Do not delete `main` after merging |
+| Bringing a hotfix back | From `main` to `develop` | There is no new branch. The content has already been reviewed, so write in the body which version it brings back. Open the PR with `--base develop --head main`. Do not delete `main` after merging |
