@@ -251,7 +251,7 @@ sh "$A" add mcpdeny mcp__example__create_item --reason "what it is for"
 | How it is written | How it is handled |
 |---|---|
 | `mcp__<server>__<tool>` in allow or deny | Use this form to allow or deny |
-| `mcp__<server>__*` in allow | Do not use it as a rule. It also lets through write tools that the server adds later. `mcp-allow-hook.sh` counts this form too, so use it only for a server you have verified, from the settings on the server side, to have no write tools (7.2) |
+| `mcp__<server>__*` in allow | As a general rule, do not use it. It also lets through write tools that the server adds later. `mcp-allow-hook.sh` counts this form too, so use it only for a server you have verified, from the settings on the server side, to have no write tools (7.2) |
 | `mcp__<server>__*` in deny | Do not use it. deny is evaluated before allow, so the read tools listed in allow would also be denied |
 | In `permissions.ask` | Do not use it. Settings that ask for approval are not used (principle 7 of [Sandbox rules](sandbox-rules.md)) |
 | In the allow of the `.claude/settings.json` of a project | `mcp-allow-hook.sh` does not count it, so the call is blocked |

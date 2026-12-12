@@ -12,6 +12,7 @@ This file records the changes that matter to users, by version. For how to write
 
 ### Changed
 
+- Documentation is now in English. Japanese versions are in `README.ja.md` and `docs/ja/`
 - The output of the commands and the messages of the hooks are now in English
 - `install.sh` now shows the settings that change, grouped by setting. `--dry-run` shows every value, and a real run shows the counts
 - The message shown when a Bash approval prompt is denied in auto mode is shorter

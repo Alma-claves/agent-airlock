@@ -1,326 +1,326 @@
-# アーキテクチャ
+# Architecture
 
-- 作成日: 2026-11-23
-- 対象: このツールを導入、保守、改修する利用者
-- 定めること: 構成要素とその置き場所、制限の層と各層の役割、導入と許可の処理の流れ、構成上の制約
-- 関連: 設定の値とその理由は[サンドボックスのルール](sandbox-rules.md)に、許可の手順と判定基準は[許可フロー](allowance-flow.md)に、Claude のコマンドの書き方は [Claude のルール](../rules/sandbox.md)に定める
+- Created: 2026-11-23
+- For: users who install, maintain, or modify this tool
+- Covers: the components and where they are placed, the layers of restriction and the role of each, the flow of installation and of adding an allowance, the limitations
+- Related: [Sandbox rules](sandbox-rules.md) defines the setting values and the reasons, [Allowance flow](allowance-flow.md) defines the steps and criteria for allowances, and [Rules for Claude](../rules/sandbox.md) defines how Claude writes commands
 
-## 1. 適用範囲
+## 1. Scope
 
-### 1.1 本書が扱うもの
+### 1.1 What this document covers
 
-| # | 対象 | 扱うこと |
+| # | Subject | What is covered |
 |---|---|---|
-| 1 | リポジトリの構成要素 | 各ファイルの役割と、導入先との対応 |
-| 2 | 制限の層 | OS のサンドボックス、権限のルール、フックとスキルの役割の分担 |
-| 3 | 導入の処理 | `install.sh` が設定を組み立てて書き込むまでの流れ |
-| 4 | 許可の処理 | コマンドが拒否されてから、利用者が許可を追加するまでの流れ |
-| 5 | 構成上の制約 | このツールでは防げないこと、動作しないこと |
+| 1 | Components of the repository | The role of each file, and where it goes when installed |
+| 2 | Layers of restriction | How the roles are divided among the OS sandbox, the permission rules, and the hooks and skills |
+| 3 | Installation | The flow in which `install.sh` assembles the settings and writes them |
+| 4 | Allowances | The flow from a command being denied to the user adding an allowance |
+| 5 | Limitations | What this tool cannot prevent, and what does not work |
 
-### 1.2 本書が扱わないもの
+### 1.2 What this document does not cover
 
-| 対象 | 記載先 | 理由 |
+| Subject | Where it is written | Reason |
 |---|---|---|
-| 設定項目ごとの値と、その値を選んだ理由 | [サンドボックスのルール](sandbox-rules.md) | 値は変更されうる。本書は値が変わっても成り立つ構造だけを定める |
-| 許可を追加してよいかの判定基準 | [許可フロー](allowance-flow.md) | 判定基準は許可を追加するときにだけ参照する |
-| 導入したマシンごとの設定（追加したディレクトリ、個別に許可した接続先など） | 各マシンの `~/.claude/settings.json` | 利用者ごとに異なり、このツールの一部ではない |
-| ネイティブの Windows | なし | サンドボックスを使えないため、このツールの対象外である |
+| The value of each setting, and the reason for choosing it | [Sandbox rules](sandbox-rules.md) | Values can change. This document defines only the structure that holds even when the values change |
+| The criteria for whether an allowance may be added | [Allowance flow](allowance-flow.md) | The criteria are needed only when adding an allowance |
+| The settings of each machine where the tool is installed (added directories, individually allowed hosts, and so on) | `~/.claude/settings.json` on each machine | They differ for each user and are not part of this tool |
+| Native Windows | None | The sandbox is not available there, so it is outside the scope of this tool |
 
-## 2. 設計の原則
+## 2. Design principles
 
-このツールを変更するときは、次の原則を保つ。
+Keep these principles when changing this tool.
 
-| 原則 | 内容 | 理由 |
+| Principle | Content | Reason |
 |---|---|---|
-| 1 | 境界は OS のサンドボックスで強制する。権限のルールとフックは、OS のサンドボックスが見ないものを補う | OS の制限は、モデルの判断やコマンドの書き方によらず保たれる。文字列で判定する権限のルールは、書き方を変えると一致しなくなる |
-| 2 | 設定を変更するのは利用者だけであり、自分のターミナルで行う。Claude は判定と提案までを行う | セッションが自分の境界を広げられると、境界の意味がなくなる |
-| 3 | 操作は「承認なしで実行できる」か「実行できない」のどちらかにする | サンドボックスの中の操作は OS のサンドボックスが範囲を制限するため、確認を要しない。範囲を制限できない操作は、利用者が内容を確かめて自分で実行する |
-| 4 | 同じ対象を複数の層で拒否するときは、各層の設定をそろえる | 層ごとに対象が異なり、1 つの層だけでは抜け道が残る。認証情報は、サンドボックスと権限のルールの両方で拒否する |
-| 5 | 標準は、どの言語やプロジェクトでも同じ値で使えるものに限る。それ以外はプロファイルか、利用者の個別の追加とする | 標準を小さく保ち、使わない許可を残さない |
-| 6 | 設定ファイルへの書き込みは、既存の値を壊さない。食い違いがあれば書き込まずに終了する。更新と解除で除くのは、このツールが加えたと台帳に記録した値だけであり、利用者が加えた値と書き換えた値には触れない | 利用者が自分で加えた設定を、導入、更新、解除、許可の追加で失わない |
+| 1 | Enforce the boundary with the OS sandbox. Permission rules and hooks cover what the OS sandbox does not see | The limits of the OS hold regardless of the decision of the model or how the command is written. Permission rules, which decide by text, stop matching when the command is written differently |
+| 2 | Only the user changes the settings, in their own terminal. Claude goes only as far as checking and suggesting | If a session could widen its own boundary, the boundary would have no meaning |
+| 3 | Make each operation either "can run without approval" or "cannot run" | The OS sandbox limits what operations inside it can reach, so they need no confirmation. For an operation that cannot be limited, the user checks the content and runs it themselves |
+| 4 | When the same target is denied in more than one layer, keep the settings of the layers aligned | Each layer covers different targets, and one layer alone leaves a way around. Credentials are denied in both the sandbox and the permission rules |
+| 5 | Limit the base settings to what can be used with the same value for every language and project. Put the rest in profiles, or let the user add them one by one | This keeps the base settings small and leaves no unused allowances |
+| 6 | Writing to the settings file does not break existing values. On a conflict, stop without writing. Updates and uninstallation remove only the values recorded in the manifest as added by this tool, and do not touch the values the user added or changed | Installing, updating, uninstalling, and adding allowances do not lose the settings the user added |
 
-## 3. 構成要素
+## 3. Components
 
-### 3.1 一覧
+### 3.1 List
 
-プロファイルの作成と修正の構成要素は、8 章に挙げる。
+The components for creating and editing profiles are listed in section 8.
 
-| # | 分類 | 構成要素 | 導入先 | 役割 |
+| # | Category | Component | Installed to | Role |
 |---|---|---|---|---|
-| 1 | 設定 | `config/base.json` | `~/.claude/settings.json` に重ねる | 標準の設定。`sandbox`、`permissions`、`hooks`、`enableAllProjectMcpServers` を含む |
-| 2 | 設定 | `config/profiles/<名前>.json` | `~/.claude/settings.json` に重ねる | 言語やツールごとの追加分。接続先、キャッシュの場所、サンドボックスの外で動かすコマンドと、その操作の許可と禁止 |
-| 3 | スキル | `skills/sandbox-allow/SKILL.md` | `~/.claude/skills/sandbox-allow/` | コマンドが拒否されたときに、Claude が原因の特定、判定、範囲の提案を行う手順 |
-| 4 | スキル | `skills/sandbox-allow/scripts/allow.sh` | 3 と同じ | 許可の値の判定（`check`）と、設定ファイルへの追加（`add`）。サンドボックスの値のほか、MCP のツールの許可と拒否の設定（`mcpallow`、`mcpdeny`）と、接続してよい遠隔の MCP サーバー（`mcpserver`）も扱う |
-| 5 | スキル | `skills/sandbox-allow/scripts/lib.sh` | 3 と同じ | 4、6、7、8 と `install.sh` が共有する処理。パスの正規化（シェルと、承認プロンプトのフックが使う jq の 2 通り）、シンボリックリンクの解決、ASCII の英字を小文字にする処理、一覧を区切って回す処理、バックアップ、一時ファイルを使った置き換え、`check` の結果の読み取り |
-| 6 | フック | `skills/sandbox-allow/scripts/detect-hook.sh` | 3 と同じ | `PostToolUseFailure` のフック。サンドボックスで拒否されたように見える失敗の出力から接続先とパスを取り出して 4 の `check` で判定し、その結果と、スキルを使えることを会話に表示する |
-| 7 | フック | `skills/sandbox-allow/scripts/deny-prompt-hook.sh` | 3 と同じ | `PermissionRequest` のフック。auto mode で、Bash の承認プロンプトを、スキルの同梱スクリプトの単純な呼び出しなら許可に、ほかは拒否に置き換える。Claude Code が提案したディレクトリの追加を 4 の `check` で判定し、拒否の文に加える |
-| 8 | フック | `skills/sandbox-allow/scripts/mcp-allow-hook.sh` | 3 と同じ | `PreToolUse` のフック（マッチャー `mcp__.*`）。ユーザー設定か管理設定の `permissions.allow` に挙がっていない MCP のツールの呼び出しを拒否する |
-| 9 | スキル | `skills/mcp-onboard/SKILL.md` | `~/.claude/skills/mcp-onboard/` | MCP サーバーを導入するときに、Claude が信頼のレビューを行い、追加と認証のあとは、ツールを使うときに 45 のフックに拒否されたものだけについて利用者が許可か拒否を設定する、という流れの手順。利用者がまとめて設定したいと選んだときだけ、許可と拒否の一覧の作成と、設定の確かめも行う。サーバーの追加と認証、許可と拒否の書き込みは利用者が行う。導入するかと、どのツールを allow にするかは利用者が決める |
-| 10 | スキル | `skills/mcp-onboard/scripts/apply-list.sh` | 9 と同じ | 9 の手順で作った許可と拒否の一覧（1 行に `mcpallow` か `mcpdeny` と完全な名前）を読み、1 行ずつ 4 の `allow.sh add` で書き込む。利用者が自分のターミナルで実行し、Claude は実行しない。`--server` でサーバーの名前を必須とする。既定は `--dry-run` と同じく示すだけで、書き込みに使う行をすべて示したあと、最後に一覧の検査値（SHA-256）を出す。説明の行と空の行を含むすべての行が、ASCII の印字できる文字とタブだけであることを確かめる。`--apply` は、`--expect` で渡した検査値が一覧と合うときだけ書き込む。形の正しくない行、ほかのサーバーの行、`mcpserver`・ほかの種類・`mcp__<サーバー>__*` の行が 1 つでもあれば、どの行も書き込まない。4 が `refuse` にした行は飛ばして、終わりに一覧で示す。4 を実行するシェル（`SA_SHELL`）は `/bin/sh` か `/bin/dash` に限る。導入先で並ぶ `../../sandbox-allow/scripts/allow.sh` を呼ぶ |
-| 11 | ルール | `rules/sandbox.md` | `~/.claude/rules/agent-airlock/` | すべてのセッションに読み込まれる、サンドボックスの中でのコマンドの書き方 |
-| 12 | 導入 | `install.sh` | 導入しない | 1 と 2 を組み立てて設定に重ね、3、9、11 を配置する。更新では台帳にあり不要になった値を除き、解除では台帳にある値だけを除く |
-| 13 | 導入 | `lib/ownership.jq` | 導入しない | 12 が使う、台帳の計算。項目の列挙、不要な値の除去、次の台帳の作成、取り込み |
-| 14 | 導入 | `config/legacy.json` | 導入しない | 以前の版が加えて、今は外した値。取り込み（`--adopt`）のときだけ使う |
-| 15 | 文書 | `README.md`、`docs/*.md` | 導入しない | 導入の手順、設定の値と理由、許可の手順、本書 |
-| 16 | テスト | `tests/run.sh`、`tests/fault_lib.sh`、`tests/test_*.sh` | 導入しない | 設定、判定、導入、解除、フック、文書を、一時的なディレクトリで検査する。`run.sh` は、テストのファイルを別々のサブシェルで同時に実行し、途中で終わったファイルを失敗として数える。`fault_lib.sh` は、判定の途中の失敗を起こす偽のツールと、`lib.sh` の関数を包んだ写しを作る |
+| 1 | Settings | `config/base.json` | Merged into `~/.claude/settings.json` | The base settings. Includes `sandbox`, `permissions`, `hooks`, and `enableAllProjectMcpServers` |
+| 2 | Settings | `config/profiles/<name>.json` | Merged into `~/.claude/settings.json` | Additions for each language or tool. Hosts, cache locations, commands that run outside the sandbox, and which of their operations are allowed and denied |
+| 3 | Skill | `skills/sandbox-allow/SKILL.md` | `~/.claude/skills/sandbox-allow/` | The steps in which Claude finds the cause, runs the check, and suggests the scope when a command is denied |
+| 4 | Skill | `skills/sandbox-allow/scripts/allow.sh` | Same as 3 | Checks a value to allow (`check`) and adds it to the settings file (`add`). Besides the sandbox values, it handles allowing and denying MCP tools (`mcpallow`, `mcpdeny`) and the remote MCP servers that may be connected to (`mcpserver`) |
+| 5 | Skill | `skills/sandbox-allow/scripts/lib.sh` | Same as 3 | Code shared by 4, 6, 7, 8, and `install.sh`. Normalizing paths (in two versions: the shell, and the jq used by the approval prompt hook), resolving symlinks, converting ASCII letters to lower case, iterating over delimited lists, backups, replacement through a temporary file, and reading the results of `check` |
+| 6 | Hook | `skills/sandbox-allow/scripts/detect-hook.sh` | Same as 3 | The `PostToolUseFailure` hook. From the output of a failure that looks like a denial by the sandbox, it takes the hosts and paths, checks them with the `check` of 4, and shows the results and that the skill can be used in the conversation |
+| 7 | Hook | `skills/sandbox-allow/scripts/deny-prompt-hook.sh` | Same as 3 | The `PermissionRequest` hook. In auto mode, it turns a Bash approval prompt into allow for a simple call to a script bundled with a skill, and into deny for everything else. It checks the directories Claude Code suggested adding with the `check` of 4 and adds the results to the denial message |
+| 8 | Hook | `skills/sandbox-allow/scripts/mcp-allow-hook.sh` | Same as 3 | The `PreToolUse` hook (matcher `mcp__.*`). It blocks calls to MCP tools that are not listed in `permissions.allow` of the user settings or managed settings |
+| 9 | Skill | `skills/mcp-onboard/SKILL.md` | `~/.claude/skills/mcp-onboard/` | The steps of a flow for adding an MCP server: Claude does the trust review, and after the server is added and authenticated, the user allows or denies only the tools that the hook of 45 blocks when they are used. Only when the user chooses to set them all at once does it also make the list of what to allow and deny and verify the settings. The user adds the server, authenticates, and writes what to allow and deny. The user decides whether to add the server and which tools to put in allow |
+| 10 | Skill | `skills/mcp-onboard/scripts/apply-list.sh` | Same as 9 | Reads the list of what to allow and deny made in the steps of 9 (`mcpallow` or `mcpdeny` and a full name on each line), and writes it line by line with the `allow.sh add` of 4. The user runs it in their own terminal, and Claude does not run it. The name of the server is required with `--server`. By default, as with `--dry-run`, it only shows: after showing every line it would write, it prints the checksum of the list (SHA-256) at the end. It verifies that every line, including comment lines and blank lines, has only printable ASCII characters and tabs. `--apply` writes only when the checksum passed with `--expect` matches the list. If there is even one line in the wrong form, line for another server, or line with `mcpserver`, another kind, or `mcp__<server>__*`, it writes no line. It skips the lines for which 4 returned `refuse` and lists them at the end. The shell that runs 4 (`SA_SHELL`) is limited to `/bin/sh` and `/bin/dash`. It calls `../../sandbox-allow/scripts/allow.sh`, which sits next to it where it is installed |
+| 11 | Rules | `rules/sandbox.md` | `~/.claude/rules/agent-airlock/` | How to write commands inside the sandbox, loaded into every session |
+| 12 | Installation | `install.sh` | Not installed | Assembles 1 and 2 and merges them into the settings, and places 3, 9, and 11. An update removes values that are in the manifest and no longer needed, and uninstallation removes only the values in the manifest |
+| 13 | Installation | `lib/ownership.jq` | Not installed | The calculations on the manifest used by 12. Listing the entries, removing values no longer needed, making the next manifest, and adopting |
+| 14 | Installation | `config/legacy.json` | Not installed | Values that earlier versions added and that have since been removed. Used only when adopting (`--adopt`) |
+| 15 | Documents | `README.md`, `CHANGELOG.md`, `docs/*.md`, and their Japanese versions (`README.ja.md`, `docs/ja/*.md`) | Not installed | The steps for installing, the setting values and reasons, the steps for allowances, and this document. The English versions are the source of truth |
+| 16 | Tests | `tests/run.sh`, `tests/fault_lib.sh`, `tests/test_*.sh` | Not installed | Test the settings, the checks, installation, uninstallation, the hooks, and the documents in a temporary directory. `run.sh` runs the test files at the same time in separate subshells, and counts a file that ended partway as a failure. `fault_lib.sh` makes fake tools that cause failures in the middle of a check, and copies that wrap functions of `lib.sh` |
 
-### 3.2 導入先での配置
+### 3.2 Layout after installation
 
 ```
 ~/.claude/
-├── settings.json                  ← 1 と 2 を重ねたもの
-├── settings.json.bak-YYYYMMDD     ← 書き込みの前の控え（その日の最初の 1 回だけ作る）
-├── agent-airlock.manifest.json    ← このツールが settings.json に加えた値の台帳
-├── sandbox-allow.log              ← allow.sh add の記録
-├── agent-airlock/profiles/        ← 87（自作のプロファイル。利用者が作り、解除しても残る）
-├── skills/sandbox-allow/          ← 3〜8
-│   └── .agent-airlock-managed     ← このツールが置いたことを示す目印
-├── skills/mcp-onboard/            ← 9、10
+├── settings.json                  ← 1 and 2 merged
+├── settings.json.bak-YYYYMMDD     ← Copy from before writing (made only the first time each day)
+├── agent-airlock.manifest.json    ← Manifest of the values this tool added to settings.json
+├── sandbox-allow.log              ← Log of allow.sh add
+├── agent-airlock/profiles/        ← 87 (user-made profiles. The user creates them, and they remain after uninstalling)
+├── skills/sandbox-allow/          ← 3 to 8
+│   └── .agent-airlock-managed     ← Marker showing that this tool placed it
+├── skills/mcp-onboard/            ← 9, 10
 │   └── .agent-airlock-managed
-├── skills/airlock-profile/        ← 85、86
+├── skills/airlock-profile/        ← 85, 86
 │   └── .agent-airlock-managed
 └── rules/agent-airlock/           ← 11
     └── .agent-airlock-managed
 ```
 
-設定のフックは、`~/.claude/skills/sandbox-allow/scripts/` の下のスクリプトを呼ぶ。スキルを置かずに設定だけを導入すると、フックは動かない。
+The hooks in the settings call the scripts under `~/.claude/skills/sandbox-allow/scripts/`. If only the settings are installed without the skills, the hooks do not work.
 
-### 3.3 テストの対象
+### 3.3 What the tests cover
 
-| # | テスト | 検査すること |
+| # | Test | What it checks |
 |---|---|---|
-| 17 | `test_config.sh` | `config/` の JSON の形と値。安全の項目（`sandbox.enabled`、`failIfUnavailable`、`allowUnsandboxedCommands`、`strictAllowlist`、2 つの `block*OutsideWorkingDirectories`）が標準の値であること。`enableAllProjectMcpServers` が `false` であること。`config/` に特定の MCP サーバー（Redmine）の値がないこと。`git fetch` と `git pull` を引数つきの形で外に出さないこと、`gh auth` を外に出さないこと、MCP のフックの登録が起動の失敗で呼び出しを拒否すること、プロファイルがサンドボックスの外で実行されうる場所（`~/.gradle`、`~/.m2`、`~/.npm`、pnpm のホーム、corepack の置き場所）への書き込みを許可しないこと |
-| 18 | `test_allow.sh`、`test_faults.sh` | `allow.sh` の判定と、設定ファイルへの追加。判定に使う処理が途中で失敗したときに `refuse` になること（`test_faults.sh`） |
-| 19 | `test_install.sh` | `install.sh` の組み立て、食い違いの検出、配置と解除。2 つのスキル（`sandbox-allow`、`mcp-onboard`）とルールを置き、目印のないものを置き換えず、解除で除くこと |
-| 20 | `test_ownership.sh` | 台帳による更新と解除。利用者の値を残すこと、導入と解除の往復で元の設定に戻ること、台帳が壊れているときと台帳のない以前の導入では書き込まないこと |
-| 21 | `test_hook.sh` | `detect-hook.sh` の出力。出力から取り出した値の判定、作業ディレクトリの中のパスと空白を含むパスを判定しないこと、判定の件数の上限。`SKILL.md` の内容と、本文の `check` のコマンドが 43 の許可する形であること |
-| 22 | `test_prompt_hook.sh` | `deny-prompt-hook.sh` の出力、提案されたディレクトリの判定、設定へのフックの登録。スキルのスクリプトの許可の条件と、条件を外れる形（複合コマンド、展開、オプション、シンボリックリンク、ハードリンク、`..`、サンドボックスの無効、`excludedCommands`、書き込める場所、`allowWrite` と `Edit(...)` などの許可）をすべて拒否すること。判定に使うツールや処理が途中で失敗したときに許可しないこと（`test_faults.sh`） |
-| 23 | `test_mcp_hook.sh` | `mcp-allow-hook.sh` の出力と、設定へのフックの登録。ユーザー設定の allow の完全な名前と `mcp__<サーバー>__*` を通すこと、一覧にない名前、ほかの形の規則（`mcp__*`、途中のワイルドカード、括弧つき）、プロジェクトの設定と `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` の allow では通さないこと。管理設定（`managed-settings.json`、`managed-settings.d` の中のファイル）の allow で通し、読めない・壊れた管理設定で拒否すること（管理設定の場所を一時ディレクトリに置き換えた写しで確かめる）。`allow.sh` が `confirm` にした `mcpallow` の値で通すこと。`CLAUDE_CONFIG_DIR` が `~/.claude` でなければ拒否すること。設定を読めない、JSON でない、入力が不正、`lib.sh` や `jq` がないときに拒否すること |
-| 24 | `test_docs.sh` | [サンドボックスのルール](sandbox-rules.md)の件数が `config/` と一致すること、文書の相対リンクの先があること、本書の表の番号が出てくる順に並ぶこと |
-| 25 | `test_onboard.sh` | `apply-list.sh` の振る舞い。既定（と `--dry-run`）では書き込まないこと、`--apply` で `mcpallow` を allow に、`mcpdeny` を deny に `allow.sh add` で書き込むこと（記録とバックアップを含む）、形の正しくない行、`mcpserver`・ほかの種類・`mcp__<サーバー>__*` の行が 1 つでもあれば、どの行も書き込まないこと、`allow.sh` が `refuse` にした行を飛ばして一覧で示すこと、`allow.sh` が失敗したら残りの行で `allow.sh` を呼ばないこと。`--expect` がないか、確かめたあとに一覧が変わったときに何も書き込まないこと、`--server` が必須で、ほかのサーバーの行を受け付けないこと、`SA_SHELL` を `/bin/sh` か `/bin/dash` に限ること（どちらでも `--apply` が通ること）、末尾に改行のない最後の行を読むこと、字下げした `#` の行と、ASCII 以外の文字か制御文字を含む説明の行と空の行を受け付けないこと、検査値が SHA-256 で、`shasum` も `sha256sum` もないときに書き込まないこと、既定の実行が書き込みに使う行をすべて示してから検査値を示すこと。`SKILL.md` に 5 つの段階と信頼のレビューの観点の表があり、スクリプトの呼び方が 43 の許可する形であること。`SKILL.md` の基本の流れ（使うときに許可か拒否を設定する）の節と要点（段階 2 の終わりの 1 行、どちらにするかを Claude が決めないこと、分からないものは `mcpdeny`）、まとめて設定する手順が選ばれたときだけ進むこと、節の順、見立てを説明の行にだけ書いて行を変えないこと。場所を求める処理の 5 つの写しの注記が 5 か所であること。9 と 10 の配置と解除は `test_install.sh`（19）で確かめる |
+| 17 | `test_config.sh` | The form and values of the JSON in `config/`. That the safety items (`sandbox.enabled`, `failIfUnavailable`, `allowUnsandboxedCommands`, `strictAllowlist`, and the two `block*OutsideWorkingDirectories`) have their base values. That `enableAllProjectMcpServers` is `false`. That `config/` has no values of a particular MCP server (Redmine). That `git fetch` and `git pull` do not run outside in forms with arguments, that `gh auth` does not run outside, that the registration of the MCP hook blocks the call when the hook fails to start, and that no profile allows writing to locations that could be executed outside the sandbox (`~/.gradle`, `~/.m2`, `~/.npm`, the home of pnpm, and the location of corepack) |
+| 18 | `test_allow.sh`, `test_faults.sh` | The checks of `allow.sh` and adding to the settings file. That the result is `refuse` when a step of the check fails partway (`test_faults.sh`) |
+| 19 | `test_install.sh` | How `install.sh` assembles the settings, detects conflicts, places files, and uninstalls. That it places the two skills (`sandbox-allow`, `mcp-onboard`) and the rules, does not replace anything without the marker, and removes them on uninstallation |
+| 20 | `test_ownership.sh` | Updating and uninstalling based on the manifest. That the values of the user are kept, that installing and then uninstalling returns the settings to the original, and that nothing is written when the manifest is broken or when there is an earlier install without a manifest |
+| 21 | `test_hook.sh` | The output of `detect-hook.sh`. The checks of values taken from the output, that paths inside the working directory and paths with spaces are not checked, and the limit on the number of checks. The content of `SKILL.md`, and that the `check` commands in its text are in a form that 43 allows |
+| 22 | `test_prompt_hook.sh` | The output of `deny-prompt-hook.sh`, the checks of suggested directories, and the registration of the hook in the settings. The conditions for allowing skill scripts, and that every form outside the conditions is denied (compound commands, expansions, options, symlinks, hard links, `..`, a disabled sandbox, `excludedCommands`, writable locations, and allowances such as `allowWrite` and `Edit(...)`). That nothing is allowed when a tool or step used in the decision fails partway (`test_faults.sh`) |
+| 23 | `test_mcp_hook.sh` | The output of `mcp-allow-hook.sh` and the registration of the hook in the settings. That it lets through full names and `mcp__<server>__*` in the allow of the user settings, and does not let through names not in the list, rules in other forms (`mcp__*`, a wildcard in the middle, with parentheses), or the allow of project settings and of `SANDBOX_ALLOW_EXTRA_MANAGED_DIR`. That it lets through the allow of managed settings (`managed-settings.json` and the files in `managed-settings.d`), and blocks when managed settings are unreadable or broken (verified with a copy in which the location of the managed settings is replaced with a temporary directory). That it lets through `mcpallow` values for which `allow.sh` returned `confirm`. That it blocks when `CLAUDE_CONFIG_DIR` is not `~/.claude`. That it blocks when the settings cannot be read or are not JSON, the input is invalid, or `lib.sh` or `jq` is missing |
+| 24 | `test_docs.sh`, `test_translations.sh`, `test_language.sh` | That the counts in [Sandbox rules](sandbox-rules.md) match `config/`, that the targets of relative links in the documents exist, and that the table numbers of this document are in order of appearance. That the headings, tables, commands, and code words of the English and Japanese versions match (`test_translations.sh`), and that no Japanese remains in the output of the scripts or in the English documents (`test_language.sh`) |
+| 25 | `test_onboard.sh` | The behavior of `apply-list.sh`. That it does not write by default (or with `--dry-run`), that with `--apply` it writes `mcpallow` to allow and `mcpdeny` to deny with `allow.sh add` (including the log and the backup), that it writes no line if there is even one line in the wrong form or line with `mcpserver`, another kind, or `mcp__<server>__*`, that it skips the lines for which `allow.sh` returned `refuse` and lists them, and that once `allow.sh` fails it does not call `allow.sh` for the remaining lines. That it writes nothing without `--expect` or when the list changed after it was checked, that `--server` is required and lines for other servers are not accepted, that `SA_SHELL` is limited to `/bin/sh` and `/bin/dash` (and that `--apply` works with both), that it reads a last line without a newline at the end, that it does not accept indented `#` lines or comment lines and blank lines with non-ASCII characters or control characters, that the checksum is SHA-256 and nothing is written when neither `shasum` nor `sha256sum` exists, and that the default run shows every line it would write before showing the checksum. That `SKILL.md` has the five stages and the table of aspects of the trust review, and calls the script in a form that 43 allows. The section on the basic flow of `SKILL.md` (allow or deny when used) and its key points (the one line at the end of stage 2, that Claude does not decide which one, and that unclear tools are `mcpdeny`), that the steps for setting them all at once go ahead only when chosen, the order of the sections, and that the guess is written only in comment lines and does not change the entries. That the note on the five copies of the code that finds the script location is in five places. The placement and uninstallation of 9 and 10 are checked in `test_install.sh` (19) |
 
-テストは `/bin/sh` と `/bin/dash` の両方で実行する。スクリプトは POSIX シェルで書き、Linux の標準のシェルでも動かすためである。
+The tests run with both `/bin/sh` and `/bin/dash`, because the scripts are written in POSIX shell and must also work with the standard shell of Linux.
 
-## 4. 制限の層
+## 4. Layers of restriction
 
-### 4.1 層の分担
+### 4.1 Role of each layer
 
-| # | 層 | 判定の時点 | 判定するもの | 対象 | 設定 |
+| # | Layer | When it decides | What decides | What it covers | Settings |
 |---|---|---|---|---|---|
-| 26 | OS のサンドボックス | コマンドを実行している間 | OS のカーネル（macOS は Seatbelt、Linux と WSL2 は bubblewrap） | Bash のコマンドと、それが起動した子プロセスのファイル操作と通信 | `sandbox.*` |
-| 27 | 権限のルール | ツールを実行する前 | Claude Code。コマンドの文字列とパスで照合する | Bash、Read、Edit、Write、WebFetch などのツールの呼び出し | `permissions.*` |
-| 28 | フックとスキル | 承認プロンプトが出る直前、Bash が失敗した直後、MCP のツールを呼び出す前 | フックのスクリプトと、スキルに従う Claude | Bash の承認プロンプトと、失敗の出力。MCP のツールの名前 | `hooks.*`、3.1 の 3〜8 |
+| 26 | OS sandbox | While the command runs | The OS kernel (Seatbelt on macOS, bubblewrap on Linux and WSL2) | File operations and communication of Bash commands and the child processes they start | `sandbox.*` |
+| 27 | Permission rules | Before the tool runs | Claude Code, by matching the text of the command and the paths | Calls to tools such as Bash, Read, Edit, Write, and WebFetch | `permissions.*` |
+| 28 | Hooks and skills | Just before an approval prompt appears, just after Bash fails, and before an MCP tool is called | The hook scripts, and Claude following the skills | Bash approval prompts, and the output of failures. The names of MCP tools | `hooks.*`, 3 to 8 of 3.1 |
 
-### 4.2 対象ごとに制限できる層
+### 4.2 Which layer can restrict what
 
-| # | 対象 | 26 OS のサンドボックス | 27 権限のルール | 補足 |
+| # | Subject | 26 OS sandbox | 27 Permission rules | Notes |
 |---|---|---|---|---|
-| 29 | Bash のコマンド | 制限できる | 制限できる | 標準の扱い |
-| 30 | `sandbox.excludedCommands` に一致する Bash のコマンド | 対象外（サンドボックスの外で実行される） | 制限できる | サンドボックスの外で動くコマンドは、操作ごとに `permissions.allow` か `permissions.deny` に分けて書く |
-| 31 | Read、Edit、Write などのファイル操作ツール | 対象外 | 制限できる | `permissions.blockReadsOutsideWorkingDirectories`、`permissions.blockWritesOutsideWorkingDirectories`、`Read(...)` の禁止で、作業ディレクトリの外の読み書きと認証情報の読み取りを拒否する |
-| 32 | stdio の MCP サーバー | 対象外 | MCP のツールの呼び出しだけを制限できる | 利用者のマシンで、Claude Code の外のプロセスとして、利用者の権限でファイルと通信の制限なしに動く。`sandbox.excludedCommands` のコマンドと同じ扱いになる |
-| 33 | HTTP などの遠隔の MCP サーバー | 対象外 | MCP のツールの呼び出しだけを制限できる | 利用者のマシンでは何も実行しない。接続するのは Claude Code のプロセスであり、サンドボックスのプロキシ（`sandbox.network.allowedDomains`）を通るとは文書に書かれていない。ツールの呼び出しは、遠隔のサービスの状態を変えうる。権限のルールと 45 のフックで許可と拒否を設定し、サーバーの側の設定（読み取りだけの設定、OAuth のスコープ）で狭める |
-| 34 | フック | 対象外 | 対象外 | Claude Code の外のプロセスとして動く |
-| 35 | 利用者が `!` で実行するコマンド | 対象外 | 対象外 | 利用者の判断で実行するための経路である |
+| 29 | Bash commands | Can restrict | Can restrict | How commands are handled by default |
+| 30 | Bash commands that match `sandbox.excludedCommands` | Not covered (they run outside the sandbox) | Can restrict | For a command that runs outside the sandbox, write each operation in either `permissions.allow` or `permissions.deny` |
+| 31 | File tools such as Read, Edit, and Write | Not covered | Can restrict | `permissions.blockReadsOutsideWorkingDirectories`, `permissions.blockWritesOutsideWorkingDirectories`, and the `Read(...)` denials deny reads and writes outside the working directory and reading credentials |
+| 32 | stdio MCP servers | Not covered | Can restrict only calls to MCP tools | They run on the user's machine as processes outside Claude Code, with the permissions of the user and without file or network limits. They are handled the same way as commands in `sandbox.excludedCommands` |
+| 33 | Remote MCP servers, such as HTTP | Not covered | Can restrict only calls to MCP tools | They run nothing on the user's machine. The Claude Code process makes the connection, and the documentation does not say that it goes through the proxy of the sandbox (`sandbox.network.allowedDomains`). A tool call can change the state of the remote service. Set what to allow and deny with the permission rules and the hook of 45, and narrow it with the settings on the server side (a read-only setting, OAuth scopes) |
+| 34 | Hooks | Not covered | Not covered | They run as processes outside Claude Code |
+| 35 | Commands the user runs with `!` | Not covered | Not covered | This is the path for running something by the decision of the user |
 
-### 4.3 OS のサンドボックス
+### 4.3 OS sandbox
 
-コマンドを実行するたびに、Claude Code が制限を組み立ててコマンドを起動する。
-制限は次の 3 つからなる。
+Each time a command runs, Claude Code assembles the limits and starts the command.
+There are three limits.
 
-| # | 制限 | 内容 | 主な設定 |
+| # | Limit | Content | Main settings |
 |---|---|---|---|
-| 36 | ファイル | 書き込めるのは、作業ディレクトリ、`$TMPDIR`、追加したディレクトリ、`allowWrite` に挙げた場所だけである。認証情報のファイルは読めない | `sandbox.filesystem.*`、`sandbox.credentials.files` |
-| 37 | 環境変数 | 挙げたトークンの環境変数を、コマンドに渡さない | `sandbox.credentials.envVars` |
-| 38 | 通信 | OS のサンドボックスがプロキシ以外への接続を禁止し、プロキシが接続先のホスト名を許可の一覧と照合する。一覧にない接続先は確認なしで拒否し、auto mode で Claude がコマンドごとに接続先を付けることも認めない | `sandbox.network.*`（`strictAllowlist` を含む） |
+| 36 | Files | Writing is possible only to the working directory, `$TMPDIR`, added directories, and the locations listed in `allowWrite`. Credential files cannot be read | `sandbox.filesystem.*`, `sandbox.credentials.files` |
+| 37 | Environment variables | The environment variables of the listed tokens are not passed to commands | `sandbox.credentials.envVars` |
+| 38 | Network | The OS sandbox forbids connections to anything but the proxy, and the proxy compares the host name with the list of allowed hosts. A host not in the list is denied without asking, and in auto mode Claude cannot attach hosts to each command either | `sandbox.network.*` (including `strictAllowlist`) |
 
-`sandbox.failIfUnavailable` を `true` にしているため、サンドボックスを起動できない環境では Claude Code が起動しない。
-`sandbox.allowUnsandboxedCommands` を `false` にしているため、サンドボックスで失敗したコマンドを制限のない状態で再実行することもない。
+Because `sandbox.failIfUnavailable` is `true`, Claude Code does not start where the sandbox cannot start.
+Because `sandbox.allowUnsandboxedCommands` is `false`, a command that failed in the sandbox is not run again without limits.
 
-`~/.claude/settings.json`、スキル、フックなどの Claude Code の設定には、サンドボックスの中から書き込めない。
-これは Claude Code が設けている保護である。
-ファイル操作ツールからの書き込みは、4.4 の 42 で拒否する。
-原則 2 は、この 2 つに支えられている。
+The settings of Claude Code, such as `~/.claude/settings.json`, skills, and hooks, cannot be written from inside the sandbox.
+This is a protection provided by Claude Code.
+Writes from the file tools are denied by 42 in 4.4.
+Principle 2 rests on these two.
 
-### 4.4 権限のルール
+### 4.4 Permission rules
 
-| # | 規則 | 役割 |
+| # | Rule | Role |
 |---|---|---|
-| 39 | `permissions.allow` | 外部の状態を変えない操作を、承認なしで実行させる。`git` の取得と、`gh` の読み取りの操作など |
-| 40 | `permissions.deny` | 取り消せない操作と公開する操作、認証情報の読み取りを拒否する |
-| 41 | `permissions.allow`・`permissions.deny` の `mcp__<サーバー>__<ツール>` | MCP のツールを、外の状態を変えるものは deny に、読み取りだけのものは allow に、完全な名前で 1 つずつ設定する。サーバー単位の `mcp__<サーバー>__*` は allow に置かない。サーバーがあとで足した書き込みのツールも通すためである。deny にも置かない。deny は allow より先に評価されるため、allow に挙げた読み取りのツールも拒否される。規則はサーバーごとに違うため、標準には入れず、利用者が `allow.sh add mcpallow`・`mcpdeny` で個別に足す（[許可フロー](allowance-flow.md)の 7 章）。どちらにもないツールは 45 が拒否する |
-| 42 | `permissions.blockReadsOutsideWorkingDirectories`、`permissions.blockWritesOutsideWorkingDirectories` | ファイル操作ツールが、作業ディレクトリの外を読むことと、外に書き込むことを拒否する。書き込みの側は、どの権限のモードでも、Claude Code の設定ファイルへの書き込みを拒否する |
+| 39 | `permissions.allow` | Lets operations that do not change external state run without approval, such as fetching with `git` and the read operations of `gh` |
+| 40 | `permissions.deny` | Denies operations that cannot be undone, operations that publish, and reading credentials |
+| 41 | `mcp__<server>__<tool>` in `permissions.allow` and `permissions.deny` | Sets MCP tools one by one by their full names: tools that change external state in deny, and read-only tools in allow. The whole-server form `mcp__<server>__*` is not put in allow, because it also lets through write tools that the server adds later. It is not put in deny either, because deny is evaluated before allow, and the read tools listed in allow would also be denied. The rules differ for each server, so they are not in the base settings, and the user adds them one by one with `allow.sh add mcpallow` and `mcpdeny` (section 7 of [Allowance flow](allowance-flow.md)). A tool in neither is blocked by 45 |
+| 42 | `permissions.blockReadsOutsideWorkingDirectories`, `permissions.blockWritesOutsideWorkingDirectories` | Denies the file tools reading or writing outside the working directory. The write side denies writes to the settings files of Claude Code in every permission mode |
 
-`permissions.ask` は使わない。
-承認を挟む規則は、原則 3 に反するためである。
-`install.sh` は、既存の設定に `permissions.ask` があると警告を表示する。
+`permissions.ask` is not used.
+A rule that asks for approval goes against principle 3.
+`install.sh` shows a warning when the existing settings have `permissions.ask`.
 
-`git` を禁止する規則には、`git push *` と `git * push *` の 2 つの形を並べる。
-`git -C <パス> push` のように前に引数を挟んだ形は、前者に一致しないためである。
+Rules that deny `git` list two forms, `git push *` and `git * push *`.
+A form with arguments in front, such as `git -C <path> push`, does not match the former.
 
-### 4.5 フックとスキル
+### 4.5 Hooks and skills
 
-| # | 部品 | きっかけ | 動作 |
+| # | Part | Trigger | What it does |
 |---|---|---|---|
-| 43 | `deny-prompt-hook.sh` | `PermissionRequest`（Bash、auto mode のとき） | スキルが同梱するスクリプトの単純な呼び出しなら許可を返す（条件は下の表）。ほかは承認プロンプトを拒否に置き換え、`rules/sandbox.md` の「拒否される形のコマンド」に従って書き直すか、利用者が `!` で実行する 1 行を示すことを、短い拒否の文で伝える。拒否の文は Claude Code の画面にそのまま表示されるため、書き直し方は書かず、47 のルールに任せる。入力の `permission_suggestions` にディレクトリの追加があれば、最大 3 件を `allow.sh check dir` で判定して結果を加える。上限を超えた件数は、判定していないことを示す。ほかのモードでは何も返さない |
-| 44 | `detect-hook.sh` | `PostToolUseFailure`（Bash） | エラーの文に `blocked-by-allowlist`、`Operation not permitted`、`Read-only file system`、`unable to unlink old` のどれかがあれば、出力に見えた接続先（`<sandbox_violations>` の `deny network-outbound` の行）とパス（`deny file-*` の行と、`<パス>: Operation not permitted` などの形）を、作業ディレクトリの中のものを除いて最大 3 件 `allow.sh check` で判定し（上限を超えた件数は、判定していないことを示す）、その結果とスキル `sandbox-allow` を使えることを会話に表示する。違反の行は、出力の末尾にある `<sandbox_violations>` のブロック（終了タグの後に空白しかないもの）の中だけを読む。コマンドの出力は偽装されうるため（末尾のブロックも、違反がないときは偽装できる。制約 81）、どの値にも、利用者が実行するコマンドを付けない。ツールが表示するパスは、行頭か空白か引用符の直後から始まるものだけを取り出す。正規表現にかけるのは、出力の末尾の 16384 文字（ブロック）と、ブロックの前の末尾の 8192 文字（パス）だけである。上限はバイト数ではなく文字数であり、日本語の出力では 16384 文字が約 48 KB になる。値を取り出せないときは、スキルを使えることだけを表示する。コマンドにパイプやリダイレクトなどがあれば、そのためにサンドボックスの中で動いた可能性も表示する |
-| 45 | `mcp-allow-hook.sh` | `PreToolUse`（マッチャー `mcp__.*`、すべてのモード） | ツールの名前が、ユーザー設定か管理設定の `permissions.allow` の、完全な名前の規則か `mcp__<サーバー>__*` の規則に一致すれば、何も返さず、判定は Claude Code の権限のルールで行われる（deny の規則はそのまま適用される）。ほかは `permissionDecision` を `deny` で返し、利用者が自分のターミナルで実行する `allow.sh add mcpallow` と `mcpdeny` のコマンドを、ツールの名前をシェルで安全に貼れる形にして拒否の理由に含める。どちらにするかは利用者が決める。プロジェクトの設定（`.claude/settings.json`、`.claude/settings.local.json`）と、テストのための `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` の allow は数えない。複製したリポジトリが自分で許可を広げられないようにするためである（原則 2）。`mcp__*`、ツールの名前の途中のワイルドカード、括弧つきの規則、サーバーの名前に `__` を含む `mcp__<サーバー>__*` の規則も数えない（サーバーの名前は `mcp__` の後の最初の `__` の前までと読む。`allow.sh` と同じ）。`CLAUDE_CONFIG_DIR` があって、正規化した値が `~/.claude` でないときは、読むべき設定を確かめられないため `deny` を返す（43 と同じ条件）。設定を読めない、JSON でない、あるかないかを確かめられない、`permissions.allow` が文字列の配列でない、入力が不正、`jq` か `lib.sh` がないときは、決まった文の `deny` を返す |
-| 46 | スキル `sandbox-allow` | 44 の出力、43 の拒否、利用者の依頼 | 原因を特定し、フックの判定を使うか、値を狭めたときは `allow.sh check` で判定し直して、最も狭い範囲を提案する。`allow.sh add` は実行しない |
-| 47 | `rules/sandbox.md` | すべてのセッションの開始時 | サンドボックスの中で失敗しないコマンドの書き方を、Claude に守らせる |
+| 43 | `deny-prompt-hook.sh` | `PermissionRequest` (Bash, in auto mode) | Returns allow for a simple call to a script bundled with a skill (the conditions are in the table below). For everything else, it turns the approval prompt into a denial, with a short denial message that says to rewrite the command according to "拒否される形のコマンド" in `rules/sandbox.md`, or to give the user one line to run with `!`. The denial message is shown as is on the Claude Code screen, so it does not explain how to rewrite and leaves that to the rules of 47. If `permission_suggestions` in the input includes adding directories, it checks up to three with `allow.sh check dir` and adds the results. For those over the limit, it shows how many were not checked. In other modes it returns nothing |
+| 44 | `detect-hook.sh` | `PostToolUseFailure` (Bash) | If the error text has any of `blocked-by-allowlist`, `Operation not permitted`, `Read-only file system`, or `unable to unlink old`, it takes the hosts (the `deny network-outbound` lines of `<sandbox_violations>`) and paths (the `deny file-*` lines, and forms such as `<path>: Operation not permitted`) seen in the output, excluding those inside the working directory, checks up to three with `allow.sh check` (and shows how many over the limit were not checked), and shows the results and that the `sandbox-allow` skill can be used in the conversation. It reads violation lines only inside the `<sandbox_violations>` block at the end of the output (one with only whitespace after the closing tag). Because command output can be forged (even the block at the end can be forged when there is no violation; limitation 81), it attaches no command for the user to run to any value. From the paths a tool prints, it takes only those that start at the beginning of a line or right after whitespace or a quote. The regular expressions are applied only to the last 16384 characters of the output (for the block) and the last 8192 characters before the block (for paths). The limits are in characters, not bytes, and for output in Japanese 16384 characters are about 48 KB. When no value can be taken, it shows only that the skill can be used. If the command has a pipe, a redirect, or similar, it also shows that the command may have run inside the sandbox because of that |
+| 45 | `mcp-allow-hook.sh` | `PreToolUse` (matcher `mcp__.*`, in every mode) | If the name of the tool matches a rule with the full name or a rule `mcp__<server>__*` in `permissions.allow` of the user settings or managed settings, it returns nothing, and the decision is made by the permission rules of Claude Code (the deny rules still apply). Otherwise it returns `deny` as `permissionDecision`, and includes in the reason the `allow.sh add mcpallow` and `mcpdeny` commands for the user to run in their own terminal, with the name of the tool in a form that is safe to paste into a shell. The user decides which one to use. The allow of project settings (`.claude/settings.json`, `.claude/settings.local.json`) and of `SANDBOX_ALLOW_EXTRA_MANAGED_DIR`, which is for tests, does not count, so that a cloned repository cannot widen its own permissions (principle 2). `mcp__*`, a wildcard in the middle of a tool name, a rule with parentheses, and a rule `mcp__<server>__*` whose server name contains `__` do not count either (the server name is read as the part after `mcp__` up to the first `__`, the same as in `allow.sh`). When `CLAUDE_CONFIG_DIR` is set and its normalized value is not `~/.claude`, it returns `deny`, because the settings to read cannot be verified (the same condition as 43). When the settings cannot be read or are not JSON, when it cannot be verified whether they exist, when `permissions.allow` is not an array of strings, when the input is invalid, or when `jq` or `lib.sh` is missing, it returns `deny` with a fixed message |
+| 46 | The `sandbox-allow` skill | The output of 44, a denial by 43, or a request from the user | Finds the cause, uses the result from the hook or, if the value was narrowed, checks again with `allow.sh check`, and suggests the narrowest scope. It does not run `allow.sh add` |
+| 47 | `rules/sandbox.md` | The start of every session | Makes Claude follow a way of writing commands that does not fail inside the sandbox |
 
-45 は、判定できないときに拒否する側に倒れる。MCP のツールは、何も返さなければ、auto mode では分類器の判定で動きうるためである。スクリプトがないときや、スクリプトが異常に終わったときも拒否されるように、設定の登録は `sh …/mcp-allow-hook.sh || exit 2` の形にしている。`PreToolUse` のフックは、終了コード 2 のときだけ呼び出しを拒否するためである。
-43 と 44 は、`jq` がないときや入力が想定と異なるときは何も出力せず、終了コード 0 を返す。
-フックの失敗で、Claude Code の通常の動作を妨げないためである。何も出力しないときは Claude Code の通常の承認プロンプトが出て、許可は返さないため、許可しない側に倒れる。モードを判定できないまま拒否すると、ほかのモードの通常の承認プロンプトまで拒否になるため、この設計にしている。ただし 43 は、auto mode の Bash の承認プロンプトだと分かった後に拒否の文を組み立てられなければ、決まった文の拒否を返す。
-3 つのフックと `allow.sh` は、自分の場所を外部のツール（`dirname`）を使わずに求める。ツールが失敗すると、作業ディレクトリの `lib.sh` を読み込んでしまうためである。10 の `apply-list.sh` も、同じ理由（作業ディレクトリを基準に `allow.sh` を探さない）で同じ処理を写している。処理は 5 か所にあり、変えるときは 5 か所を変える。
+When 45 cannot decide, it falls on the side of blocking, because in auto mode an MCP tool can run by the decision of the classifier if the hook returns nothing. So that the call is also blocked when the script is missing or ends abnormally, the hook is registered in the form `sh …/mcp-allow-hook.sh || exit 2`. A `PreToolUse` hook blocks the call only with exit code 2.
+43 and 44 print nothing and return exit code 0 when `jq` is missing or the input is not as expected.
+This keeps a failure of the hook from interfering with the normal operation of Claude Code. When nothing is printed, the normal approval prompt of Claude Code appears and no allow is returned, so it falls on the side of not allowing. Denying without being able to tell the mode would also deny the normal approval prompts of other modes, which is why it is designed this way. However, once 43 knows that it is a Bash approval prompt in auto mode, it returns a denial with a fixed message if it cannot build the denial message.
+The three hooks and `allow.sh` find their own location without using an external tool (`dirname`). If the tool failed, they would load the `lib.sh` of the working directory. `apply-list.sh` of 10 also has a copy of the same code for the same reason (so that it does not look for `allow.sh` relative to the working directory). The code is in five places, and a change must be made in all five.
 
-43 が許可するのは、次の条件をすべて満たすコマンドだけである。1 つでも確かめられなければ拒否する。
-判定に使うツールや処理（`jq`、`readlink`、リンクの数を数える `find`、`lib.sh` のパスの解決と小文字にする処理など）が 1 回でも失敗したとき、比べる一覧が一部でも欠けたとき、検索の権限がないディレクトリの下にあってシンボリックリンクかを確かめられないときも、確かめられないものとして拒否する。
-許可の形と条件は、この表を正とする。`deny-prompt-hook.sh` の冒頭は、許可する形、この表を正とすること、読む設定だけを示し、条件を書き写さない。`rules/sandbox.md` とスキル `sandbox-allow` には、許可する形を短く書き、形が正しくても設定が条件を満たさなければ拒否されることを書く。拒否の文は、許可する形を書かずに、`rules/sandbox.md` の「拒否される形のコマンド」を示す。
+43 allows only commands that meet all of the following conditions. If even one cannot be verified, it denies the command.
+It also treats the following as not verified and denies: when a tool or step used in the decision (`jq`, `readlink`, `find` for counting links, the path resolution and lower-case conversion of `lib.sh`, and so on) fails even once, when part of a list to compare is missing, and when something is under a directory without search permission so that it cannot be verified whether it is a symlink.
+This table is the source of truth for the form and conditions for allowing. The beginning of `deny-prompt-hook.sh` gives only the form that is allowed, the fact that this table is the source of truth, and the settings that are read, and does not copy the conditions. `rules/sandbox.md` and the `sandbox-allow` skill describe the allowed form briefly, and say that a command in the right form is still denied if the settings do not meet the conditions. The denial message does not give the allowed form and points to "拒否される形のコマンド" in `rules/sandbox.md`.
 
-| 条件 | 理由 |
+| Condition | Reason |
 |---|---|
-| `;` `&` `\|` `<` `>` `` ` `` `$` `(` `)` `\` `*` `?` `[` `]` `{` `}` と改行を含まない。タブのほかの制御文字（NUL など）も含まない | 許可はコマンドの文字列全体に及ぶため、ほかのコマンドや展開を混ぜさせない |
-| `sh`・`bash`・`python3` のすぐ後が、`~/.claude/skills/<名前>/scripts/` の下の実在する通常のファイルである。パスに `.`・`..` の部分とシンボリックリンクがない。ファイルのリンクの数が 1 である（ハードリンクがない。拒否の規則はパスで比べるため、別の名前から同じ中身を書き換えられうる。macOS では、`denyWrite` の中のファイルへのハードリンクを、サンドボックスの中のコマンドが作れないことを確かめた（2026-12-06、`ln` が `Operation not permitted`）。Linux と WSL2 では確かめていないため、この検査で補う） | セッションから書き換えられない場所にある、決まったスクリプトだけを動かす。`-c` などのオプションで任意の処理を渡させない |
-| インタープリタ（`sh`・`bash`・`python3`）を、フックの環境変数 `PATH` の先頭から順に探して見つかる。`PATH` に空の部分と制御文字がない。見つかったディレクトリまでのすべてのディレクトリ（シンボリックリンクの解決の前と後）と、インタープリタの実体が、絶対パスであり、ASCII の印字できる文字だけでできていて、`/System/Volumes/Data` の下になく、スクリプトと同じく、書き換えられるディレクトリ（下の 3 行で比べるもの）の中にない。見つかる前のディレクトリに、相対パスの部分と、ないことを確かめられない（検索できないなど）ものがない。見つかったディレクトリより後ろは調べない | インタープリタも `PATH` から探されるため、書き換えられる場所に同じ名前のプログラムを置かれると、それが承認プロンプトなしで動く。見つかる前のディレクトリも比べるのは、そこに後から同じ名前のファイルを置かれると、先に見つかるためである |
-| スクリプトのパスと、シンボリックリンクを解決した実体のパスが、ASCII の印字できる文字だけでできている（ASCII 以外のバイト（0x80 以上）も制御文字も含まない）。比べる相手の、書き換えられるディレクトリ（作業ディレクトリ、プロジェクトの根、`additionalDirectories`、`allowWrite`、`Edit(...)` などの規則。「スクリプトが、作業ディレクトリ…の中にない」の行と、その次の `allowWrite` と `permissions.allow` の行で比べるもの）も、シンボリックリンクの解決の前と後に同じ条件を満たす | 解決の後の比べは ASCII の大文字と小文字だけをそろえ、シンボリックリンクの解決は書き方をそろえない。macOS は `ſ`（U+017F）を `s` と同じ名前として扱うため、ASCII 以外を含むパスでは、同じ場所を違う場所と判定して許可しうる（理由の詳細は `skills/sandbox-allow/scripts/lib.sh` の `sa_lower` の説明が正とする）。日本語のフォルダ名の作業ディレクトリや設定の値があるときも、承認プロンプトなしの許可はしない |
-| 入力の `tool_input.dangerouslyDisableSandbox` がないか、`false` である | サンドボックスの外で動かす呼び出しを許可しない |
-| ユーザー設定で `sandbox.enabled` が `true` であり、ほかのどの設定でも `false` でない | スクリプトがサンドボックスの中で動き、OS のサンドボックスが範囲を制限することを確かめる（原則 3） |
-| ユーザー設定で `sandbox.failIfUnavailable` が `true` であり、ほかのどの設定でも、ないか `true` である | サンドボックスを起動できない環境で、制限なしに動かさない |
-| ユーザー設定で `sandbox.allowUnsandboxedCommands` が `false` であり、ほかのどの設定でも、ないか `false` である | 既定は `true` であり、サンドボックスで失敗したコマンドをサンドボックスの外で再実行できる状態では許可しない |
-| どの設定の `sandbox.excludedCommands` にも一致しえない。旧い形の末尾の `:*` は ` *` と同じ意味として扱う。パターンの最初の語（前の空白を除き、改行を含むすべての空白で区切る）が、インタープリタの名前に一致しうるパターンも、一致しうるものとして扱う。最初の語は、大文字と小文字を区別せず、`*` と `?` をワイルドカードとして比べ、`/` を含む語（`/bin/sh` など）は最後の部分でも比べる。空の語と、`[` `]` `{` `}` `\` と引用符を含む語は、一致しうるものとする | 一致すると、サンドボックスの外で動く。公式の文書（sandboxing）は、ワイルドカードのないパターンを完全一致とするが、Claude Code がそのとおりに比べることを確かめられないため、`python3` のような語だけのパターンも、`python3 ~/.claude/skills/…` に一致しうるものとして許可しない |
-| スクリプトが、作業ディレクトリ（入力の `cwd`）、プロジェクトの根（`CLAUDE_PROJECT_DIR`）、設定の `permissions.additionalDirectories` の中にない。相対パスの `additionalDirectories` は、作業ディレクトリとプロジェクトの根の両方を基準にして比べる。`~` と `~/` で始まる値も、ホームに加えて、展開されない場合に備えて同じ 2 つを基準にして比べる。シンボリックリンクの解決の前と後の両方で比べる。解決の前の比べでスクリプトを含むか、`/` になるものがあれば、解決せずに拒否する。この行と次の 2 行の、解決の後の比べは、ASCII の大文字と小文字を区別しない（理由は `lib.sh` の `sa_lower` の説明。ASCII 以外を含むパスは、上の行の条件で許可しない） | ファイル操作ツールで書き換えてから実行させない |
-| スクリプトが、どの設定の `sandbox.filesystem.allowWrite` の中にもない。値は公式の文書の書き方で読む（`/` と `//` は絶対パス、`~/` はホーム、それ以外は設定の場所が基準）。`/` の基準は文書の間で食い違うため、すべての候補で比べる。どの設定の値かを区別しないため、相対パスは `~/.claude`、プロジェクトの根、作業ディレクトリのすべてを基準にして比べる。`/` で始まる値も、絶対パスに加えて同じ 3 つを基準にして比べる。ワイルドカード（`*`、`?`、`[`、`{`）を含む値は、最初のワイルドカードより前のディレクトリで比べる。公式の文書では `{` はふつうの文字だが、読み違えても許可しない側になるように扱う。シンボリックリンクの解決の前と後の両方で比べる | サンドボックスの中のコマンドで書き換えてから実行させない |
-| どの設定の `permissions.allow` にも、パターンがスクリプトに一致しうる `Edit(...)`・`Write(...)`・`MultiEdit(...)`・`NotebookEdit(...)` の規則がない。パターンは公式の文書の書き方で読む（`//` は絶対パス、`~/` はホーム、`/` は設定の場所、それ以外は現在のディレクトリが基準）。`/` の基準は文書の間で食い違うため、すべての候補で比べる。規則は、先頭の空白を許し、ツールの名前の大文字と小文字を区別せずに見つける（Claude Code がどう読むかを確かめていないため）。`/` は絶対パスのつもりで書かれうるため、絶対パス、`~/.claude`、プロジェクトの根、作業ディレクトリのすべてで比べ、ワイルドカードは allowWrite と同じく扱う。パターンのない規則、空のパターン、`*` だけのパターン、否定（`!`）、先頭に空白がある規則などの形の崩れた規則は、一致を確かめられないため、あれば許可しない | ファイル操作ツールで書き換えてから実行させない。公式の文書（sandboxing の「`Edit` allow rules」の行と、settings-reference の「`Edit` allow and deny rules to `allowWrite` and `denyWrite`」）のとおり、Claude Code は `Edit(...)` の許可の規則のパスを、サンドボックスの書き込みの許可にも加える |
-| `additionalDirectories`・`allowWrite`・`Edit(...)` などの値が、展開に使われうる文字（`$`、`%`、`` ` ``、`\`）を含まず、前後に空白がなく、`~名前` の形でない | Claude Code がこれらを展開するか、空白を削るかを確かめていない。読み違えると、スクリプトを含む場所を含まないと判定するため、あれば許可しない |
-| `sandbox`・`sandbox.filesystem`・`permissions` が、ないかオブジェクトであり、`excludedCommands`・`allowWrite`・`additionalDirectories`・`allow` が、ないか文字列の配列である | 値を読み違えたまま許可しない |
-| `cwd` と `CLAUDE_PROJECT_DIR` が絶対パスである。`CLAUDE_CONFIG_DIR` がないか、`~/.claude` である | 読むべき設定を確かめられないときは許可しない |
-| フックの環境（書き出された変数）にも、どの設定の `env` にも、インタープリタが読み込むファイルや探す場所を変える変数（`BASH_ENV`、`ENV`、`SHELLOPTS`、`BASHOPTS`、`PYTHONPATH`、`PYTHONHOME`、`PYTHONSTARTUP`、`PYTHONUSERBASE`、`PYTHONPLATLIBDIR`、`DYLD_*` の 4 つ、`LD_PRELOAD`、`LD_LIBRARY_PATH`）がない。設定の `env` には `PATH` もなく、`env` はないかオブジェクトである | 許可したスクリプトを動かすインタープリタが、書き換えられるファイルを読み込みうる。値によらず、あれば許可しない。設定の `PATH` は、Bash のツールがインタープリタを探す場所を変えうる。macOS の SIP は、保護された `/bin/sh` と `/bin/zsh` を起動するときに `DYLD_*` を環境から外すため、フックからは見えないが、そのときはシェルの子にも渡らない |
-| ユーザー設定か管理設定に、`~/.claude/skills` へのサンドボックスの書き込みの拒否（`sandbox.filesystem.denyWrite` の `~/.claude/skills`、`~/.claude`、`~` のどれか。末尾の `/` は許す）と、ファイル操作ツールの拒否（`permissions.deny` の `Edit(~/.claude/skills/**)`、`Edit(~/.claude/**)`、`Edit(~/**)` のどれか）の両方がある。どちらも、書いたとおりの文字列だけを数える（絶対パス、ワイルドカード、`/**` のない形、ほかのツールの名前、小文字の `edit` は数えない）。プロジェクトの設定の規則と、テストのための `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` の下の管理設定の規則は数えない。どの設定の `denyWrite` と `permissions.deny` も、ないか文字列の配列である | 上の行は、スクリプトを書き換えられる経路を数え上げて、どれにも当たらないことを確かめるが、フックから見えない経路がある（制約 82）。公式の文書では、権限の規則は deny を先に評価し（permissions の「Rules are evaluated in order: deny, then ask, then allow」「If a tool is denied at any level, no other level can allow it」）、`denyWrite` は書き込める場所の中のパスへの書き込みも拒否し（settings-reference の「including paths inside a directory that is otherwise writable」）、`Edit` の deny の規則は `denyWrite` にも追加される。このため、見えない経路が許可を足しても、スクリプトは書き換えられない。ほかの経路は、上の行で数え上げた条件で今までどおり確かめる。標準の設定（`config/base.json`）は、この 2 つの規則を含む。規則がない環境では、auto mode でスキルのスクリプトは拒否される |
+| The command has no `;` `&` `\|` `<` `>` `` ` `` `$` `(` `)` `\` `*` `?` `[` `]` `{` `}` and no newline. It also has no control characters other than tabs (NUL and so on) | An allow applies to the whole text of the command, so no other command or expansion may be mixed in |
+| Right after `sh`, `bash`, or `python3` comes an existing regular file under `~/.claude/skills/<name>/scripts/`. The path has no `.` or `..` parts and no symlinks. The link count of the file is 1 (there is no hard link. Deny rules compare by path, so the same content could be rewritten under another name. On macOS, it was verified that a command inside the sandbox cannot create a hard link to a file inside `denyWrite` (2026-12-06, `ln` gave `Operation not permitted`). This has not been verified on Linux or WSL2, so this check makes up for it) | Only fixed scripts in a location that the session cannot rewrite are run. Options such as `-c` cannot be used to pass arbitrary code |
+| The interpreter (`sh`, `bash`, or `python3`) is found by searching `PATH` in the hook's environment in order from the beginning. `PATH` has no empty parts or control characters. Every directory up to the one where it is found (before and after resolving symlinks) and the real path of the interpreter are absolute paths, have only printable ASCII characters, are not under `/System/Volumes/Data`, and, like the script, are not inside a directory that can be rewritten (those compared in the three rows below). Among the directories before the one where it is found, there is no relative path and none whose absence cannot be verified (for example, because it cannot be searched). Directories after the one where it is found are not examined | The interpreter is also searched for in `PATH`, so if a program with the same name is put in a location that can be rewritten, it would run without an approval prompt. The directories before the one where it is found are also compared, because a file with the same name put there later would be found first |
+| The path of the script and its real path after resolving symlinks have only printable ASCII characters (no non-ASCII bytes (0x80 and above) and no control characters). The directories that can be rewritten, which they are compared with (the working directory, the project root, `additionalDirectories`, `allowWrite`, and rules such as `Edit(...)`; those compared in the row "The script is not inside the working directory…" and in the `allowWrite` and `permissions.allow` rows after it), also meet the same condition before and after resolving symlinks | The comparison after resolving unifies only upper and lower case in ASCII, and resolving symlinks does not unify the way a path is written. macOS treats `ſ` (U+017F) as the same name as `s`, so with a path that contains non-ASCII characters, the same location could be judged as a different one and allowed (the description of `sa_lower` in `skills/sandbox-allow/scripts/lib.sh` is the source of truth for the details). Nothing is allowed without an approval prompt either when the working directory or a setting value has a folder name in Japanese, for example |
+| `tool_input.dangerouslyDisableSandbox` in the input is missing or `false` | A call that runs outside the sandbox is not allowed |
+| `sandbox.enabled` is `true` in the user settings and is not `false` in any other settings | This verifies that the script runs inside the sandbox and that the OS sandbox limits what it can reach (principle 3) |
+| `sandbox.failIfUnavailable` is `true` in the user settings and is missing or `true` in all other settings | The script is not run without limits where the sandbox cannot start |
+| `sandbox.allowUnsandboxedCommands` is `false` in the user settings and is missing or `false` in all other settings | The default is `true`, and nothing is allowed in a state where a command that failed in the sandbox can be run again outside it |
+| The command cannot match `sandbox.excludedCommands` in any settings. `:*` at the end, an old form, is treated as having the same meaning as ` *`. A pattern whose first word (with leading whitespace removed, separated by any whitespace including newlines) could match the name of the interpreter is also treated as one that could match. The first word is compared without distinguishing upper and lower case, with `*` and `?` as wildcards, and a word containing `/` (such as `/bin/sh`) is also compared by its last part. An empty word and a word containing `[` `]` `{` `}` `\` or a quote are treated as ones that could match | If it matches, the command runs outside the sandbox. The official documentation (sandboxing) says that a pattern without a wildcard is an exact match, but it cannot be verified that Claude Code compares it that way, so a pattern with only a word such as `python3` is also treated as one that could match `python3 ~/.claude/skills/…`, and the command is not allowed |
+| The script is not inside the working directory (`cwd` in the input), the project root (`CLAUDE_PROJECT_DIR`), or `permissions.additionalDirectories` in the settings. A relative path in `additionalDirectories` is compared relative to both the working directory and the project root. Values starting with `~` or `~/` are compared relative to the same two in addition to the home directory, in case they are not expanded. They are compared both before and after resolving symlinks. If a comparison before resolving contains the script or becomes `/`, the command is denied without resolving. In this row and the next two, the comparison after resolving does not distinguish upper and lower case in ASCII (the reason is in the description of `sa_lower` in `lib.sh`. Paths with non-ASCII characters are not allowed, by the condition in the row above) | The file tools must not be able to rewrite the script before it runs |
+| The script is not inside `sandbox.filesystem.allowWrite` in any settings. Values are read as written in the official documentation (`/` and `//` are absolute paths, `~/` is the home directory, and others are relative to the location of the settings). The documents disagree on what `/` is relative to, so all the candidates are compared. The settings a value comes from are not distinguished, so a relative path is compared relative to all of `~/.claude`, the project root, and the working directory. A value starting with `/` is also compared relative to the same three, in addition to being an absolute path. A value with a wildcard (`*`, `?`, `[`, `{`) is compared by the directory before the first wildcard. In the official documentation `{` is an ordinary character, but it is treated this way so that a misreading falls on the side of not allowing. Values are compared both before and after resolving symlinks | Commands inside the sandbox must not be able to rewrite the script before it runs |
+| No `permissions.allow` in any settings has a rule `Edit(...)`, `Write(...)`, `MultiEdit(...)`, or `NotebookEdit(...)` whose pattern could match the script. Patterns are read as written in the official documentation (`//` is an absolute path, `~/` is the home directory, `/` is the location of the settings, and others are relative to the current directory). The documents disagree on what `/` is relative to, so all the candidates are compared. Rules are found allowing leading whitespace and without distinguishing upper and lower case in the tool name (because it has not been verified how Claude Code reads them). `/` may have been written to mean an absolute path, so it is compared relative to all of an absolute path, `~/.claude`, the project root, and the working directory, and wildcards are treated in the same way as in allowWrite. For malformed rules, such as a rule without a pattern, an empty pattern, a pattern of only `*`, a negation (`!`), or a rule with leading whitespace, a match cannot be verified, so nothing is allowed if there is one | The file tools must not be able to rewrite the script before it runs. As the official documentation says (the row "`Edit` allow rules" in sandboxing, and "`Edit` allow and deny rules to `allowWrite` and `denyWrite`" in settings-reference), Claude Code also adds the paths of `Edit(...)` allow rules to what the sandbox allows writing |
+| Values such as `additionalDirectories`, `allowWrite`, and `Edit(...)` contain no characters that could be used for expansion (`$`, `%`, `` ` ``, `\`), have no spaces at the beginning or the end, and are not in the form `~name` | It has not been verified whether Claude Code expands these or removes the spaces. A misreading would judge a location that contains the script as one that does not, so nothing is allowed if there is one |
+| `sandbox`, `sandbox.filesystem`, and `permissions` are missing or objects, and `excludedCommands`, `allowWrite`, `additionalDirectories`, and `allow` are missing or arrays of strings | Nothing is allowed while a value may have been misread |
+| `cwd` and `CLAUDE_PROJECT_DIR` are absolute paths. `CLAUDE_CONFIG_DIR` is missing or is `~/.claude` | Nothing is allowed when the settings to read cannot be verified |
+| Neither the environment of the hook (exported variables) nor `env` in any settings has a variable that changes the files the interpreter loads or where it searches (`BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONUSERBASE`, `PYTHONPLATLIBDIR`, the four `DYLD_*` variables, `LD_PRELOAD`, and `LD_LIBRARY_PATH`). `env` in the settings also has no `PATH`, and `env` is missing or an object | The interpreter that runs the allowed script could load a file that can be rewritten. Nothing is allowed if there is one, whatever its value. `PATH` in the settings could change where the Bash tool searches for the interpreter. SIP on macOS removes `DYLD_*` from the environment when it starts the protected `/bin/sh` and `/bin/zsh`, so the hook cannot see them, but in that case they are not passed to the children of the shell either |
+| The user settings or managed settings have both a denial of writes to `~/.claude/skills` by the sandbox (`~/.claude/skills`, `~/.claude`, or `~` in `sandbox.filesystem.denyWrite`; a `/` at the end is permitted) and a denial for the file tools (`Edit(~/.claude/skills/**)`, `Edit(~/.claude/**)`, or `Edit(~/**)` in `permissions.deny`). For both, only the exact text counts (absolute paths, wildcards, forms without `/**`, other tool names, and lower-case `edit` do not count). Rules in project settings and in the managed settings under `SANDBOX_ALLOW_EXTRA_MANAGED_DIR`, which is for tests, do not count. `denyWrite` and `permissions.deny` in all settings are missing or arrays of strings | The rows above enumerate the paths by which the script could be rewritten and verify that none applies, but there are paths that the hook cannot see (limitation 82). According to the official documentation, permission rules evaluate deny first ("Rules are evaluated in order: deny, then ask, then allow" and "If a tool is denied at any level, no other level can allow it" in permissions), `denyWrite` also denies writes to paths inside a writable location ("including paths inside a directory that is otherwise writable" in settings-reference), and `Edit` deny rules are also added to `denyWrite`. So even if a path the hook cannot see adds an allowance, the script cannot be rewritten. The other paths are still verified by the conditions enumerated in the rows above. The base settings (`config/base.json`) include these two rules. Where the rules are missing, skill scripts are denied in auto mode |
 
-読む設定は、ユーザー設定（`~/.claude/settings.json`）、プロジェクトの根と作業ディレクトリの `.claude/settings.json` と `.claude/settings.local.json`、管理設定（`/Library/Application Support/ClaudeCode/` と `/etc/claude-code/` の `managed-settings.json` と `managed-settings.d/*.json`）である。拒否の規則の条件で数えるのは、ユーザー設定と管理設定だけである。Claude Code がドットで始まる名前のファイルを読むかを確かめていないため、`managed-settings.d` の中のドットで始まる `.json` も読む。作業ディレクトリや書き換えられるディレクトリの値に制御文字があれば許可しない。
-あるのに読めない設定、JSON でない設定、親のディレクトリを検索できないためにあるかないかを確かめられない設定があれば許可しない。`managed-settings.d` があるのに、フォルダでないか、一覧できないときも許可しない。
-環境変数 `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` を指定すると、その下の管理設定も読む。テストのためのものであり、読む設定を増やすだけで、許可の条件を緩めない。その下の拒否の規則は、拒否の規則の条件に数えない。環境変数で指せる場所の規則で、条件を満たせないようにするためである。
+The settings that are read are the user settings (`~/.claude/settings.json`), `.claude/settings.json` and `.claude/settings.local.json` in the project root and the working directory, and the managed settings (`managed-settings.json` and `managed-settings.d/*.json` in `/Library/Application Support/ClaudeCode/` and `/etc/claude-code/`). Only the user settings and managed settings count for the condition on deny rules. It has not been verified whether Claude Code reads files whose names start with a dot, so `.json` files in `managed-settings.d` that start with a dot are also read. Nothing is allowed if the working directory or the value of a directory that can be rewritten has a control character.
+Nothing is allowed if there are settings that exist but cannot be read, settings that are not JSON, or settings whose existence cannot be verified because the parent directory cannot be searched. The same applies when `managed-settings.d` exists but is not a folder or cannot be listed.
+When the environment variable `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` is set, the managed settings under it are also read. This is for tests. It only adds settings to read and does not loosen the conditions for allowing. Deny rules under it do not count for the condition on deny rules, so that the condition cannot be met by rules in a location that an environment variable can point to.
 
-2 つのフックのそのほかの判定は `allow.sh check` だけであり、設定ファイルを読むだけで書き込まない。
-`allow.sh add` は、これまでどおり利用者だけが実行する。このため、判定を自動で行っても原則 2 は保たれる。
-フックはサンドボックスの外で動くため、`check` の `present`（設定に既にあるか）は、設定ファイルを読んだ結果になる。
+The only other decisions of the two hooks are made with `allow.sh check`, which only reads the settings files and does not write.
+As before, only the user runs `allow.sh add`, so principle 2 holds even though the checks run automatically.
+The hooks run outside the sandbox, so `present` in `check` (whether the value is already in the settings) is the result of reading the settings file.
 
-## 5. 導入の流れ
+## 5. Installation flow
 
-利用者が、自分のターミナルで `sh install.sh --profile <名前>` を実行する。
-`install.sh` は次の順に処理する。
+The user runs `sh install.sh --profile <name>` in their own terminal.
+`install.sh` works in the following order.
 
-| # | 処理 | 内容 |
+| # | Step | Content |
 |---|---|---|
-| 48 | 組み立て | 選んだ自作のプロファイル（87）を 86 の `check` で検査し、`config/base.json` に、選んだプロファイルを順に重ねる。macOS では `macos` のプロファイルを自動で加える。macOS 以外では、`~/Library/` で始まる値を除く |
-| 49 | 現在の設定の読み取り | `~/.claude/settings.json` を読む。ないときは空の設定とみなす。JSON のオブジェクトでなければ終了する |
-| 50 | 導入先の検査 | `~/.claude/skills/sandbox-allow`、`~/.claude/skills/mcp-onboard`、`~/.claude/skills/airlock-profile`、`~/.claude/rules/agent-airlock` のどれかがあり、目印のファイルがなければ終了する。このツールが置いていないものを上書きしないためである |
-| 51 | 台帳の読み取り | `~/.claude/agent-airlock.manifest.json` を読む。形が正しくなければ、何も書き込まずに終了する。台帳がなく、目印のあるスキルかルールがあれば、以前の版の導入とみなし、`--adopt` がないときは何も書き込まずに終了する。`--adopt` があれば、今の設定にある値のうち、標準、すべての同梱のプロファイル、`config/legacy.json` のどれかの値に一致するものを台帳とする。選んだプロファイルによらず候補にするため、選ばなかったプロファイルの値は 52 で除かれる |
-| 52 | 不要な値の除去 | 台帳にあり、48 にない値を設定から除く。利用者が値を書き換えていれば除かず、表示して台帳から外す。このツールが作ったオブジェクトと配列は、中身がなくなったときだけ除く |
-| 53 | 食い違いの検査 | 52 の後の設定と 48 を比べる。同じ項目に異なる値があれば、項目を表示して、何も書き込まずに終了する。認証情報の項目は、同じパスや名前で `mode` が異なるものを食い違いとする |
-| 54 | 重ね合わせ | 既存の値と順序を保ち、配列には足りない要素だけを追加する。新しく加えた値と、新しく作ったオブジェクトと配列を、次の台帳に記録する。導入の前から同じ値があれば、利用者の値として扱い、台帳に記録しない |
-| 55 | 設定と台帳の書き込み | 変更があるときだけ、設定のバックアップを作り、一時ファイルに書いてから置き換える。書き込んだ内容が JSON として読めなければ、元に戻す。続けて台帳を同じ方法で書き込み、失敗したら設定を書き込む前の状態に戻す |
-| 56 | 配置 | 3 つのスキル（`sandbox-allow`、`mcp-onboard`、`airlock-profile`）とルールを一時的なディレクトリに複製して目印を置き、既存のものと置き換える。55 の書き込みより先に行う。設定のフックはスキルのスクリプトを呼ぶため、配置に失敗したときに、スクリプトのないフックを設定に残さないためである |
+| 48 | Assemble | Checks the chosen user-made profiles (87) with the `check` of 86, and merges the chosen profiles into `config/base.json` in order. On macOS, the `macos` profile is added automatically. On other systems, values starting with `~/Library/` are removed |
+| 49 | Read the current settings | Reads `~/.claude/settings.json`. If it does not exist, the settings are treated as empty. If it is not a JSON object, it stops |
+| 50 | Check the destinations | If any of `~/.claude/skills/sandbox-allow`, `~/.claude/skills/mcp-onboard`, `~/.claude/skills/airlock-profile`, or `~/.claude/rules/agent-airlock` exists without the marker file, it stops, so that it does not overwrite something this tool did not place |
+| 51 | Read the manifest | Reads `~/.claude/agent-airlock.manifest.json`. If its form is wrong, it stops without writing anything. If there is no manifest but there is a skill or rule with the marker, it treats this as an install of an earlier version, and without `--adopt` it stops without writing anything. With `--adopt`, the values in the current settings that match any value of the base settings, all the bundled profiles, or `config/legacy.json` become the manifest. They are candidates regardless of the chosen profiles, so the values of profiles that were not chosen are removed in 52 |
+| 52 | Remove values no longer needed | Removes from the settings the values that are in the manifest and not in 48. If the user has changed a value, it is not removed, but shown and taken out of the manifest. Objects and arrays this tool created are removed only when they become empty |
+| 53 | Check for conflicts | Compares the settings after 52 with 48. If the same item has different values, it shows the item and stops without writing anything. For credential items, entries with the same path or name and a different `mode` are conflicts |
+| 54 | Merge | Keeps the existing values and their order, and adds only the missing elements to arrays. The newly added values and the newly created objects and arrays are recorded in the next manifest. If the same value was there before installation, it is treated as a value of the user and not recorded in the manifest |
+| 55 | Write the settings and the manifest | Only when there are changes, it makes a backup of the settings, writes to a temporary file, and replaces the original. If what was written cannot be read as JSON, it restores the original. It then writes the manifest in the same way, and if that fails, it returns the settings to the state before writing |
+| 56 | Place the files | Copies the three skills (`sandbox-allow`, `mcp-onboard`, `airlock-profile`) and the rules to temporary directories, puts the marker in them, and replaces the existing ones. This is done before the writing of 55. The hooks in the settings call the skill scripts, so this order keeps hooks without scripts from remaining in the settings when placing the files fails |
 
-`--dry-run` を付けると、55 の前までの結果（除く値、差分、配置先）を表示し、何も書き込まずに終わる。
+With `--dry-run`, it shows the results up to just before 55 (the values to remove, the differences, and the destinations) and ends without writing anything.
 
-更新するときは、リポジトリを最新にしてから同じコマンドを実行する。
-52 により、標準やプロファイルから外した値と、`--profile` から外したプロファイルの値が除かれる。
+To update, bring the repository up to date and run the same command.
+Step 52 removes the values taken out of the base settings or a profile, and the values of profiles taken out of `--profile`.
 
-### 5.1 解除の流れ
+### 5.1 Uninstallation flow
 
-利用者が、自分のターミナルで `sh install.sh --uninstall` を実行する。
+The user runs `sh install.sh --uninstall` in their own terminal.
 
-| # | 処理 | 内容 |
+| # | Step | Content |
 |---|---|---|
-| 57 | 読み取り | 設定と台帳を読む。台帳がなければ、何も書き込まずに終了する（以前の版の導入は、51 と同じく `--adopt` で取り込める） |
-| 58 | 値の除去 | 台帳にあるすべての値を、52 と同じ規則で除く |
-| 59 | 書き込み | 55 と同じ方法で設定を書き込み、台帳を消す |
-| 60 | ファイルの除去 | 目印のあるスキルとルールのフォルダを消す。目印のないものは残し、表示する。自作のプロファイル（87）も残し、場所を表示する |
+| 57 | Read | Reads the settings and the manifest. If there is no manifest, it stops without writing anything (an install of an earlier version can be adopted with `--adopt`, as in 51) |
+| 58 | Remove the values | Removes all the values in the manifest by the same rules as 52 |
+| 59 | Write | Writes the settings in the same way as 55, and deletes the manifest |
+| 60 | Remove the files | Deletes the skill and rule folders that have the marker. Those without the marker are kept and shown. User-made profiles (87) are also kept, and their location is shown |
 
-何も変えずに導入して解除すると、設定は導入の前と同じ内容に戻る。`--dry-run` を付けると、除く値と差分を表示し、何も書き込まずに終わる。
+If you install and then uninstall without changing anything, the settings return to what they were before installation. With `--dry-run`, it shows the values to remove and the differences and ends without writing anything.
 
-## 6. 許可の流れ
+## 6. Allowance flow
 
-### 6.1 処理の順序
+### 6.1 Order of steps
 
-| # | 誰が | 処理 |
+| # | Who | Step |
 |---|---|---|
-| 61 | Claude Code | Bash のコマンドが、サンドボックスで失敗するか、承認プロンプトを拒否するフックで拒否される |
-| 62 | フック | 44 が、出力に見えた値の `allow.sh check` の判定と、スキル `sandbox-allow` を使えることを会話に表示する。43 は、`rules/sandbox.md` の「拒否される形のコマンド」に従うことと、提案されたディレクトリの判定を拒否の文に含める |
-| 63 | Claude | スキルに従い、コマンドの形を確かめる。パイプなどが付いていれば、ツールを単独で実行し直す |
-| 64 | Claude | 単独でも失敗するときは、出力から原因と追加する値の種類を特定する |
-| 65 | Claude | 62 の判定の値と種類が 64 と同じならそれを使い、違えば `allow.sh check <種類> <値>` で判定し直す。結果は `ok`、`confirm`、`refuse` のどれかである |
-| 66 | Claude | 6.2 の範囲から最も狭いものを選び、利用者に提案する。恒久の追加なら、利用者が実行する `allow.sh add` のコマンドを 1 行で示す |
-| 67 | 利用者 | 提案を受け入れるときは、自分のターミナルで `allow.sh add` を実行する |
-| 68 | `allow.sh` | 判定をやり直し、バックアップを作り、一時ファイルに書いてから置き換え、内容を確かめて `~/.claude/sandbox-allow.log` に記録する |
-| 69 | Claude | 失敗したコマンドを実行し直す |
+| 61 | Claude Code | A Bash command fails in the sandbox, or is denied by the hook that denies approval prompts |
+| 62 | Hook | 44 shows the results of `allow.sh check` for the values seen in the output, and that the `sandbox-allow` skill can be used, in the conversation. 43 includes in the denial message to follow "拒否される形のコマンド" in `rules/sandbox.md`, and the results for the suggested directories |
+| 63 | Claude | Follows the skill and checks the form of the command. If it has a pipe or similar, runs the tool again on its own |
+| 64 | Claude | If it fails even on its own, finds the cause and the kind of value to add from the output |
+| 65 | Claude | If the value and kind of the result in 62 are the same as in 64, uses it. Otherwise checks again with `allow.sh check <kind> <value>`. The result is `ok`, `confirm`, or `refuse` |
+| 66 | Claude | Chooses the narrowest scope in 6.2 and suggests it to the user. For a permanent addition, shows the `allow.sh add` command for the user to run in one line |
+| 67 | User | To accept the suggestion, runs `allow.sh add` in their own terminal |
+| 68 | `allow.sh` | Runs the check again, makes a backup, writes to a temporary file and replaces the original, verifies the content, and records it in `~/.claude/sandbox-allow.log` |
+| 69 | Claude | Runs the failed command again |
 
-`allow.sh add` は、判定が `refuse` なら書き込まない。
-`confirm` なら、利用者が `--yes` を付けたときだけ書き込む。
-判定は `check` と `add` の両方で行うため、Claude が示したコマンドを利用者が書き換えても、基準は保たれる。
-`read`・`write` の値が `/` で始まるときは、絶対パスとしてだけ判定し、設定の場所を基準にしたパスとしては読まない。公式の文書（settings-reference の「Sandbox path prefixes」）では、サンドボックスのパスの `/` は絶対パスであり、確かめられる読み方だからである。同じ文書には、以前は `/` をプロジェクトの基準で読んでいたことをうかがわせる注があるが、その読み方には備えない。
+`allow.sh add` does not write when the result is `refuse`.
+For `confirm`, it writes only when the user adds `--yes`.
+Both `check` and `add` run the check, so the criteria hold even if the user edits the command that Claude showed.
+A `read` or `write` value that starts with `/` is checked only as an absolute path, and is not read as a path relative to the location of the settings. In the official documentation ("Sandbox path prefixes" in settings-reference), `/` in a sandbox path is an absolute path, and that is the reading that can be verified. The same document has a note suggesting that `/` used to be read relative to the project, but that reading is not provided for.
 
-### 6.2 許可の範囲
+### 6.2 Scope of an allowance
 
-| # | 範囲 | 方法 | 残るもの |
+| # | Scope | How | What remains |
 |---|---|---|---|
-| 70 | そのコマンド 1 回 | 利用者が、そのコマンドを `!` で 1 回実行する | 何も残らない |
-| 71 | そのセッション | 利用者が `/add-dir <パス>` を実行する。対象はフォルダだけである | セッションを終えると消える。`/add-dir` が local settings に保存したときは、`.claude/settings.local.json` に残る |
-| 72 | 恒久 | 67 と 68 | `~/.claude/settings.json` に残る |
+| 70 | That one command | The user runs the command once with `!` | Nothing |
+| 71 | That session | The user runs `/add-dir <path>`. This is for folders only | Nothing after the session ends. If `/add-dir` saved it to the local settings, it remains in `.claude/settings.local.json` |
+| 72 | Permanent | 67 and 68 | It remains in `~/.claude/settings.json` |
 
-範囲は 70、71、72 の順に広げる。
-使わなくなった許可が設定に残ることを防ぐためである。
+Widen the scope in the order 70, 71, 72.
+This prevents allowances that are no longer used from remaining in the settings.
 
-## 7. 構成上の制約
+## 7. Limitations
 
-| # | 制約 | 影響 | 対処 |
+| # | Limitation | Effect | What to do |
 |---|---|---|---|
-| 73 | `sandbox.excludedCommands` は、コマンド全体がパターンに一致するときだけ適用される | パイプ、`&&`、リダイレクトを付けた `gh` などはサンドボックスの中で動いて失敗し、許可が足りないように見える | ツールを単独で実行する。44 がこの可能性を表示し、47 が書き方を定める |
-| 74 | フックには、承認プロンプトの理由が渡らない | auto mode では、作業ディレクトリの外のパスを含む読み取りだけではないコマンド（`sh`、`bash`、`python3` など）も、重要なパスの削除も、区別なく拒否される。サンドボックスの中で動く、読み取りだけではないコマンドは、`permissions.allow` に一致しても外のパスで承認プロンプトが出る | コマンドを書き直す。書き直せないときは利用者が `!` で実行する |
-| 75 | 許可した接続先へのデータの送信は防げない | 誰でもデータを置けるホストを許可すると、そこが持ち出しの経路になりうる | 接続先は完全なホスト名で挙げ、汎用のホストの許可は最小限にする |
-| 76 | MCP サーバーとフックは、サンドボックスの外で動く | OS の制限が適用されない。stdio の MCP サーバーは利用者の権限で動き、遠隔の MCP サーバーのツールは、そのサービスの状態を変えうる | 導入する MCP サーバーとフックを、利用者が選ぶ。遠隔のサーバーは、権限のルール（41）、45 のフック、サーバーの側の設定（読み取りだけの設定、OAuth のスコープ）で狭める。stdio のサーバーは、`sandbox.excludedCommands` にコマンドを加えるのと同じ基準で、何を実行しうるかを確かめて選ぶ。手順は[許可フロー](allowance-flow.md)の 7 章に定める |
-| 77 | サンドボックスの制限は、セッションの開始時に組み立てられる | セッションの途中で作った `.git` などには、開き直すまで書き込めない。追加した許可も、開き直すまで有効にならないことがある | セッションを開き直し、`/sandbox` の Config のタブで設定を確かめる |
-| 78 | 台帳のない以前の導入を `--adopt` で取り込むと、利用者が同じ値を自分で加えていても、このツールの値として扱われる | その値は、更新で不要になったときや解除のときに除かれる。取り込みでは、このツールが作ったオブジェクトと配列を判別できないため、解除で中身がなくなっても残る | 取り込む前に `--adopt --dry-run` で取り込む値を確かめる |
-| 79 | ネイティブの Windows では動かない | サンドボックスを使えない | WSL2 で使う |
-| 80 | スキルが同梱するスクリプトは、作業ディレクトリの外にある | 43 が許可する形でないと、auto mode で拒否される。`node`、`uv run`、`./scripts/x` などの呼び方は対象外である。`/add-dir` でセッションに加えたディレクトリは、43 から見えない | スキルの手順では、43 が許可する形でスクリプトを呼ぶ。`~/.claude/skills` を `additionalDirectories` に加える方法は採らない。加えると、ファイル操作ツールからスキルを書き換えられるようになる。`permissions.allow` とスキルの `allowed-tools` は、サンドボックスの中で動く、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）の外のパスの承認プロンプトを消さない |
-| 81 | エラーの文の形式は、Claude Code とツールが保証していない | 44 が値を取り出せず、判定を加えないことがある。空白を含むパスは、文の中の語と区別できないため取り出さない。出力の末尾の 16384 文字より前にあるブロックと、ブロックの前の末尾の 8192 文字より前にあるパスは読まない。違反がなく Claude Code がブロックを付けないとき、コマンドが出力の最後に偽のブロックを出すと、44 はその値を判定する。このため 44 は、どの値にも `add` のコマンドを付けない | 44 の判定がないときは、スキルが値を特定して `check` を実行する。Step 1 の値もブロックから取るため、44 の値との一致は独立した確認にならない。スキルは `add` のコマンドを渡す前に、値が失敗したコマンドの引数、実際の接続先、パスと一致するかを確かめ、確かめられない値は、出力の末尾から取った値であることを示して渡す（スキルの Step 4）。`add` は利用者が自分で実行するものであり、利用者は実行の前に値を確かめる |
-| 82 | 43 は、Claude Code が実際に読む設定と、コマンドを実行するシェルの環境のすべてを見られるとは限らない | `--settings` で渡した設定、MDM のプロファイルなど OS の管理の仕組みで配った設定、サーバーから配られる管理設定は読まない。これらで `sandbox.enabled` を `false` にしたり、`excludedCommands` を足したりしていると、43 がサンドボックスの外で動くスクリプトを許可しうる。`CLAUDE_PROJECT_DIR` はフックの起動時に Claude Code が渡す値であり、43 はその値を信じる。`--add-dir` と `/add-dir` で加えたディレクトリ、`--settings` で足した `Edit` の許可や `allowWrite` もフックから見えない。ただし 43 は、ユーザー設定か管理設定に `~/.claude/skills` への書き込みを拒否する 2 つの規則があるときだけ許可する（4.5 の表）。公式の文書では拒否の規則がほかの許可より優先されるため、これらの経路でスキルのスクリプトを書き換えることはできない。サンドボックスの外で動くコマンド（`excludedCommands`）と MCP のツールは、`~/.claude/skills` への書き込みを拒否する規則が適用されない経路であり、43 は見ない。たとえば jvm のプロファイルの `./gradlew *` は、作業ディレクトリの `build.gradle` に書いた処理をサンドボックスの外で実行する。ただし、この経路が開いていれば、Claude はスキルのスクリプトを通さずにサンドボックスの外で何でもできるため、43 で拒否しても効果は薄い。43 は、`jq` などのツールもフックの環境変数 `PATH` から探す。フックはサンドボックスの外で動くため、その `PATH` に書き換えられる場所があり、そこに偽のツールを置かれると、判定とは関係なく、呼ばれた時点でサンドボックスの外で何でもできる。書き換えられる場所の一覧も `jq` で読むため、43 の中では確かめられない。このため、この `PATH` に書き換えられる場所がないことを前提とする。43 がインタープリタを探す `PATH` も、フックの環境変数である。Bash のツールのシェルは利用者のシェルの設定から作られるため、`PATH` がフックと違うことや、`sh` などの名前の別名（alias）やシェルの関数があることがあり、43 はそれらを見ない | 管理の仕組みで設定を配るときは、同じ値を `managed-settings.json` か `managed-settings.d/` にも置く。`--settings` でサンドボックスの設定を変えない。`~/.claude/skills` への書き込みを拒否する 2 つの規則をユーザー設定から外さない（標準の設定が入れる）。`excludedCommands` に加えるツールと、導入する MCP サーバーは、サンドボックスの外で何を実行しうるかを確かめて選ぶ。Claude Code を起動する環境とシェルの設定では、書き換えられる場所（作業ディレクトリ、`allowWrite` の場所など）を `PATH` に入れず、`sh`・`bash`・`python3` の別名や関数を作らない |
-| 83 | ファイルを書くローカルの MCP サーバーは、`permissions.blockWritesOutsideWorkingDirectories` の保護を通らない | この設定が拒否するのは Write・Edit・NotebookEdit の書き込みだけであり、MCP のツールの書き込みは拒否しない。ファイルシステムを扱う stdio の MCP サーバーを導入すると、作業ディレクトリの外と Claude Code の設定ファイルにも書き込めうる。原則 2 を支える保護の 1 つ（4.3 の末尾）が適用されない | ファイルを書く MCP サーバーは導入しない。導入するときは、書き込みのツールを `permissions.deny` に挙げる（41） |
-| 84 | サンドボックスの中から書き込めるパッケージのキャッシュは、利用者が自分のターミナルで動かすツールも使う | プロファイルが書き込みを許可するキャッシュ（npm、Yarn、pnpm、pip、uv、Go）に、サンドボックスの中のコマンドが細工したパッケージを置くと、利用者があとで自分のターミナルでそのツールを実行したときに、サンドボックスの外で読み込まれうる。キャッシュから取り出すときに中身を検査するかは、ツールごとに違う | 依存はロックファイルに検査値を記録し、検査値を確かめる方法（`npm ci`、`pip install --require-hashes`、`go.sum` など）で取得する。プロファイルは、実行されるプログラムを置く場所（pnpm のホーム、npm の `_npx`、corepack の置き場所、`~/.gradle`、`~/.m2`）への書き込みを許可しない |
+| 73 | `sandbox.excludedCommands` applies only when the whole command matches a pattern | `gh` and others with a pipe, `&&`, or a redirect run inside the sandbox and fail, which looks like a missing allowance | Run the tool on its own. 44 shows this possibility, and 47 defines how to write commands |
+| 74 | The reason for an approval prompt is not passed to the hook | In auto mode, commands that are not read-only (`sh`, `bash`, `python3`, and so on) with a path outside the working directory and the deletion of an important path are denied without distinction. For a command that runs inside the sandbox and is not read-only, an approval prompt appears for an outside path even if it matches `permissions.allow` | Rewrite the command. If it cannot be rewritten, the user runs it with `!` |
+| 75 | Sending data to an allowed host cannot be prevented | If a host where anyone can store data is allowed, it can become a path for exfiltration | List hosts by their full names, and keep the allowance of general-purpose hosts to a minimum |
+| 76 | MCP servers and hooks run outside the sandbox | The limits of the OS do not apply. A stdio MCP server runs with the permissions of the user, and the tools of a remote MCP server can change the state of its service | The user chooses which MCP servers and hooks to add. Narrow a remote server with the permission rules (41), the hook of 45, and the settings on the server side (a read-only setting, OAuth scopes). Choose a stdio server by the same criteria as adding a command to `sandbox.excludedCommands`, after checking what it could run. The steps are defined in section 7 of [Allowance flow](allowance-flow.md) |
+| 77 | The limits of the sandbox are assembled when the session starts | A `.git` created in the middle of a session, for example, cannot be written until the session is reopened. An added allowance may also not take effect until the session is reopened | Reopen the session and check the settings in the Config tab of `/sandbox` |
+| 78 | When an earlier install without a manifest is adopted with `--adopt`, a value is treated as one of this tool even if the user added the same value themselves | That value is removed when an update no longer needs it or on uninstallation. Adopting cannot tell which objects and arrays this tool created, so they remain after uninstallation even when empty | Before adopting, check the values to be adopted with `--adopt --dry-run` |
+| 79 | It does not work on native Windows | The sandbox is not available | Use it on WSL2 |
+| 80 | Scripts bundled with skills are outside the working directory | Unless the call is in a form that 43 allows, it is denied in auto mode. Calls such as `node`, `uv run`, and `./scripts/x` are not covered. 43 cannot see directories added to the session with `/add-dir` | The steps of the skills call scripts in a form that 43 allows. Adding `~/.claude/skills` to `additionalDirectories` is not an option, because the file tools could then rewrite the skills. `permissions.allow` and the `allowed-tools` of a skill do not remove the approval prompt for an outside path of a command that runs inside the sandbox and is not read-only (`sh`, `bash`, `python3`, and so on) |
+| 81 | Claude Code and the tools do not guarantee the form of error messages | 44 may be unable to take a value and add no result. A path with spaces is not taken, because it cannot be told apart from the words of the message. A block before the last 16384 characters of the output, and a path before the last 8192 characters before the block, are not read. When there is no violation and Claude Code attaches no block, a command that prints a fake block at the end of its output makes 44 check the values in it. For this reason, 44 does not attach an `add` command to any value | When there is no result from 44, the skill finds the value and runs `check`. The values in Step 1 are also taken from the block, so a match with the values of 44 is not independent confirmation. Before giving an `add` command, the skill verifies that the value matches the arguments of the failed command, the actual host, or the path, and gives a value it cannot verify with a note that it was taken from the end of the output (Step 4 of the skill). The user runs `add` themselves, and checks the value before running it |
+| 82 | 43 cannot necessarily see all the settings that Claude Code actually reads or the whole environment of the shell that runs the command | It does not read settings passed with `--settings`, settings distributed by OS management mechanisms such as MDM profiles, or managed settings distributed from a server. If these set `sandbox.enabled` to `false` or add `excludedCommands`, 43 could allow a script that runs outside the sandbox. `CLAUDE_PROJECT_DIR` is a value that Claude Code passes when it starts the hook, and 43 trusts it. The hook also cannot see directories added with `--add-dir` or `/add-dir`, or `Edit` allowances and `allowWrite` added with `--settings`. However, 43 allows a script only when the user settings or managed settings have the two rules that deny writes to `~/.claude/skills` (the table in 4.5). According to the official documentation, deny rules take precedence over other allowances, so the skill scripts cannot be rewritten by these paths. Commands that run outside the sandbox (`excludedCommands`) and MCP tools are paths to which the rules that deny writes to `~/.claude/skills` do not apply, and 43 does not look at them. For example, `./gradlew *` in the jvm profile runs code written in the `build.gradle` of the working directory outside the sandbox. However, if such a path is open, Claude can do anything outside the sandbox without going through a skill script, so denying in 43 would have little effect. 43 also finds tools such as `jq` from `PATH` in the hook's environment. The hook runs outside the sandbox, so if that `PATH` has a location that can be rewritten and a fake tool is put there, the tool can do anything outside the sandbox the moment it is called, regardless of the decision. The list of locations that can be rewritten is also read with `jq`, so this cannot be verified inside 43. It is therefore assumed that this `PATH` has no location that can be rewritten. The `PATH` in which 43 searches for the interpreter is also the hook's environment variable. The shell of the Bash tool is made from the shell settings of the user, so its `PATH` may differ from that of the hook, and there may be aliases or shell functions with names such as `sh`. 43 does not look at them | When distributing settings through a management mechanism, also put the same values in `managed-settings.json` or `managed-settings.d/`. Do not change the sandbox settings with `--settings`. Do not remove the two rules that deny writes to `~/.claude/skills` from the user settings (the base settings add them). Choose the tools to add to `excludedCommands` and the MCP servers to add after checking what they could run outside the sandbox. In the environment that starts Claude Code and in the shell settings, do not put locations that can be rewritten (the working directory, the locations in `allowWrite`, and so on) in `PATH`, and do not create aliases or functions for `sh`, `bash`, or `python3` |
+| 83 | A local MCP server that writes files does not go through the protection of `permissions.blockWritesOutsideWorkingDirectories` | This setting denies only writes by Write, Edit, and NotebookEdit, and does not deny writes by MCP tools. If a stdio MCP server that handles the file system is added, it could also write outside the working directory and to the settings files of Claude Code. One of the protections that principle 2 rests on (the end of 4.3) does not apply | Do not add MCP servers that write files. If you add one, list its write tools in `permissions.deny` (41) |
+| 84 | Package caches that can be written from inside the sandbox are also used by the tools the user runs in their own terminal | If a command inside the sandbox puts a tampered package in a cache that a profile allows writing to (npm, Yarn, pnpm, pip, uv, Go), it could be loaded outside the sandbox when the user later runs the tool in their own terminal. Whether the content is verified when it is taken from the cache depends on the tool | Record checksums of dependencies in a lock file, and get them by a method that verifies the checksums (`npm ci`, `pip install --require-hashes`, `go.sum`, and so on). Profiles do not allow writing to locations that hold programs to be run (the home of pnpm, `_npx` of npm, the location of corepack, `~/.gradle`, and `~/.m2`) |
 
-## 8. プロファイルの作成と修正
+## 8. Creating and editing profiles
 
-手順と検査の条件は、[許可フロー](allowance-flow.md)の 8 章に定める。
+The steps and what the check requires are defined in section 8 of [Allowance flow](allowance-flow.md).
 
-### 8.1 構成要素
+### 8.1 Components
 
-| # | 分類 | 構成要素 | 導入先 | 役割 |
+| # | Category | Component | Installed to | Role |
 |---|---|---|---|---|
-| 85 | スキル | `skills/airlock-profile/SKILL.md` | `~/.claude/skills/airlock-profile/` | Claude が、ツールの公式の文書か、個別に追加した許可から案を作り、検査し、利用者が実行するコマンドを渡す手順 |
-| 86 | スキル | `skills/airlock-profile/scripts/profile.sh` | 85 と同じ | 検査（`check`）、保存（`save`）、表示（`show`）、個別に追加した許可の取り出し（`candidates`）。値の判定には 4 の `check` を使う。Claude が実行するのは `check` だけである |
-| 87 | 設定 | `~/.claude/agent-airlock/profiles/<名前>.json` | 利用者が 86 の `save` で置く | 自作のプロファイル。`install.sh` が、2 と同じく標準の設定に重ねる |
-| 88 | テスト | `tests/test_profile.sh` | 導入しない | 検査で断る値と形、検査値と `--yes` がないと保存しないこと、台帳にない値だけを取り出すこと、同梱のプロファイルがすべて検査を通ること、自作のプロファイルの導入・除去・名前の衝突、85 と 86 の配置と解除、`SKILL.md` の段階とコマンドの形 |
+| 85 | Skill | `skills/airlock-profile/SKILL.md` | `~/.claude/skills/airlock-profile/` | The steps in which Claude makes a draft from the official documentation of a tool or from the allowances added one by one, checks it, and gives the user the commands to run |
+| 86 | Skill | `skills/airlock-profile/scripts/profile.sh` | Same as 85 | Checks (`check`), saves (`save`), shows (`show`), and extracts the allowances added one by one (`candidates`). It checks values with the `check` of 4. Claude runs only `check` |
+| 87 | Settings | `~/.claude/agent-airlock/profiles/<name>.json` | Placed by the user with the `save` of 86 | User-made profiles. `install.sh` merges them into the base settings in the same way as 2 |
+| 88 | Tests | `tests/test_profile.sh` | Not installed | The values and forms that the check refuses, that nothing is saved without the checksum and `--yes`, that only values not in the manifest are extracted, that all the bundled profiles pass the check, installing and removing user-made profiles and name conflicts, the placement and uninstallation of 85 and 86, and the stages and the form of the commands in `SKILL.md` |
 
-### 8.2 処理の順序
+### 8.2 Order of steps
 
-| # | 誰が | 処理 |
+| # | Who | Step |
 |---|---|---|
-| 89 | Claude | 対象（自作か同梱か）を決め、材料を集めて案を作る。設定と自作のプロファイルの中身は、利用者が `candidates` か `show` を `!` で実行して会話に渡す |
-| 90 | Claude | 86 の `check` で検査し、断られた値を直すか外す |
-| 91 | 利用者 | 86 の `save` で差分と検査値を確かめ、`--apply --expect` で保存する。`confirm` の値があれば `--yes` も付ける |
-| 92 | 利用者 | `install.sh --profile` で導入する。`install.sh` は 48 で検査をやり直すため、保存した後に手で書き換えた値にも同じ基準が働く |
+| 89 | Claude | Decides the kind (user-made or bundled), collects the material, and makes a draft. The user passes the content of the settings and of user-made profiles to the conversation by running `candidates` or `show` with `!` |
+| 90 | Claude | Checks the draft with the `check` of 86, and fixes or removes the refused values |
+| 91 | User | Checks the diff and the checksum with the `save` of 86, and saves with `--apply --expect`. If there are `confirm` values, also adds `--yes` |
+| 92 | User | Installs with `install.sh --profile`. `install.sh` runs the check again in 48, so the same criteria also apply to values edited by hand after saving |
 
-自作のプロファイルは `~/.claude` の下に置く。`allow.sh` は `~/.claude` への書き込みの許可を断るため、サンドボックスの中のコマンドは自作のプロファイルを書き換えられず、原則 2 が保たれる。
+User-made profiles are kept under `~/.claude`. `allow.sh` refuses to allow writing to `~/.claude`, so commands inside the sandbox cannot rewrite user-made profiles, and principle 2 holds.
 
-## 9. 版とリリース
+## 9. Versions and releases
 
-ブランチの役割と手順は、[リリースの手順](release.md)に定める。
+The roles of the branches and the steps are defined in [Release process](release.md).
 
-| # | 分類 | 構成要素 | 役割 |
+| # | Category | Component | Role |
 |---|---|---|---|
-| 93 | 版 | `VERSION`、`CHANGELOG.md` | 版の番号と、版ごとの変更 |
-| 94 | 版 | `install.sh --version` | このリポジトリの版と、導入済みの版を表示する。版のタグが今のコミットになければ、`0.1.0+<コミット>` のように開発中のものとして示す。導入した版は、台帳の `version` に記録する。台帳の計算には使わない |
-| 95 | 道具 | `tools/release.sh` | 版の番号と CHANGELOG の更新（`prepare`）、版の中身の取り出し（`notes`）、タグの確認（`check-tag`）。コミット、タグ付け、push は行わない |
-| 96 | CI | `.github/workflows/test.yml`、`base-branch.yml`、`release.yml` | PR の全テスト、`main` への PR の宛先の確認、タグからの GitHub のリリースの作成。外部の Action はコミットで固定し、書き込みの権限はリリースを作るジョブだけに与える |
-| 97 | テスト | `tests/test_release.sh` | 93〜96 の検査。版の番号の形、CHANGELOG の更新と取り出し、タグの確認、版の表示と台帳への記録、CI の定義の Action の固定と権限 |
+| 93 | Version | `VERSION`, `CHANGELOG.md` | The version number, and the changes in each version |
+| 94 | Version | `install.sh --version` | Shows the version of this repository and the installed version. If the tag of the version is not on the current commit, it is shown as under development, as in `0.1.0+<commit>`. The installed version is recorded in `version` of the manifest. It is not used in the calculations on the manifest |
+| 95 | Tool | `tools/release.sh` | Updates the version number and the CHANGELOG (`prepare`), extracts the content of a version (`notes`), and checks a tag (`check-tag`). It does not commit, tag, or push |
+| 96 | CI | `.github/workflows/test.yml`, `base-branch.yml`, `release.yml` | Runs all the tests on PRs, checks the base of PRs to `main`, and creates GitHub releases from tags. External Actions are pinned by commit, and write permission is given only to the job that creates the release |
+| 97 | Tests | `tests/test_release.sh` | Checks 93 to 96. The form of the version number, updating and extracting from the CHANGELOG, checking tags, showing the version and recording it in the manifest, and the pinning of Actions and the permissions in the CI definitions |
