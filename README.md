@@ -50,6 +50,8 @@ sh install.sh --profile node             # 導入する
 | `macos` | macOS での証明書の検証 | |
 | `local-server` | 開発サーバーと `localhost` での確認 | マシンで待ち受けているほかのサービスにも接続できます |
 
+用途に合うプロファイルがないときは、自分で作れます。Claude Code でスキル `airlock-profile` を使うと、Claude がツールの公式の文書や、個別に追加した許可から案を作って検査します。保存と導入は、利用者が自分のターミナルで行います。作ったプロファイルは `~/.claude/agent-airlock/profiles/` に置かれ、同梱のプロファイルと同じように `--profile` で選べます。手順は[許可フロー](docs/allowance-flow.md)の 8 章にあります。
+
 ## 使い方
 
 ### 導入後の動作
@@ -111,14 +113,14 @@ sh install.sh --uninstall --dry-run      # 解除する内容を確かめる
 sh install.sh --uninstall                # 解除する
 ```
 
-このツールが加えた値は、台帳（`~/.claude/agent-airlock.manifest.json`）に記録しています。更新では、標準やプロファイルから外れた値だけを除きます。解除では、台帳にある値と、導入したスキルとルールを消します。利用者が自分で加えた値や書き換えた値は、どちらの場合も残ります。
+このツールが加えた値は、台帳（`~/.claude/agent-airlock.manifest.json`）に記録しています。更新では、標準やプロファイルから外れた値だけを除きます。解除では、台帳にある値と、導入したスキルとルールを消します。利用者が自分で加えた値や書き換えた値と、自作のプロファイルのファイルは、どちらの場合も残ります。
 
 ## 文書
 
 | 文書 | 内容 |
 |---|---|
 | [サンドボックスのルール](docs/sandbox-rules.md) | 設定の値とその理由 |
-| [許可フロー](docs/allowance-flow.md) | 許可を追加するときの手順と判定の基準、MCP サーバーの導入 |
+| [許可フロー](docs/allowance-flow.md) | 許可を追加するときの手順と判定の基準、MCP サーバーの導入、プロファイルの作成と修正 |
 | [アーキテクチャ](docs/architecture.md) | 構成要素、制限の層、処理の流れ、防げないこと |
 | [Claude のルール](rules/sandbox.md) | サンドボックスの中で Claude が従うコマンドの書き方 |
 
