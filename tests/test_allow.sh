@@ -130,6 +130,12 @@ read|~/Library/Keychains|refuse
 read|~/Library|refuse
 read|~/.git-credentials|refuse
 read|~/.config/op|refuse
+read|~/.okta|refuse
+read|~/.vault-token|refuse
+read|~/.terraformrc|refuse
+read|~/.terraform.d/credentials.tfrc.json|refuse
+read|~/.terraform.d|refuse
+read|~/.terraform.d/plugin-cache|ok
 write|~/Library/Caches/tool|ok
 read|~/.s*|refuse
 read|~/.ss[h]|refuse
@@ -157,6 +163,11 @@ exclude|command *|refuse
 exclude|busybox *|refuse
 exclude|npx *|refuse
 CASES
+
+# 標準の設定が読み取りを拒否する認証情報は、どれも許可の追加を断る。片方の一覧だけに足すことを防ぐ。
+for path in $(jq -r '.sandbox.credentials.files[].path' config/base.json); do
+    assert_eq "判定 read: 標準の設定が拒否する認証情報を断る [$path]" refuse "$(allow_field "$(allow_check read "$path")" result)"
+done
 
 # 制御文字は使い方の誤りとして断る。
 newline_value='rel

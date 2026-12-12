@@ -56,6 +56,7 @@ SCRIPT_DIR=$(CDPATH='' cd -- "${SCRIPT_DIR:-/}" && pwd -P) && [ -n "$SCRIPT_DIR"
 
 CREDENTIAL_PATHS=".ssh:.gnupg:.aws:.azure:.config/gcloud:.config/gh:.docker:.kube:.netrc:.npmrc:.pypirc"
 CREDENTIAL_PATHS="$CREDENTIAL_PATHS:.git-credentials:.config/op:Library/Keychains"
+CREDENTIAL_PATHS="$CREDENTIAL_PATHS:.okta:.vault-token:.terraformrc:.terraform.d/credentials.tfrc.json"
 STARTUP_PATHS=".zshrc:.zshenv:.zprofile:.zlogin:.zlogout:.bashrc:.bash_profile:.bash_login:.bash_logout:.profile:Library/LaunchAgents:.config/autostart:.config/systemd"
 # 利用者のシェルやサンドボックスの外で動く道具（git など）が読み込み、そこから処理を動かしうるファイルと、
 # PATH に入りやすい場所。

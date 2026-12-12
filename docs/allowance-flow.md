@@ -64,7 +64,7 @@
 
 | 分類 | パス |
 |---|---|
-| 認証情報 | `~/.ssh`、`~/.gnupg`、`~/.aws`、`~/.azure`、`~/.config/gcloud`、`~/.config/gh`、`~/.config/op`、`~/.docker`、`~/.kube`、`~/.netrc`、`~/.npmrc`、`~/.pypirc`、`~/.git-credentials`、`~/Library/Keychains` |
+| 認証情報 | `~/.ssh`、`~/.gnupg`、`~/.aws`、`~/.azure`、`~/.config/gcloud`、`~/.config/gh`、`~/.config/op`、`~/.docker`、`~/.kube`、`~/.netrc`、`~/.npmrc`、`~/.pypirc`、`~/.git-credentials`、`~/.okta`、`~/.vault-token`、`~/.terraformrc`、`~/.terraform.d/credentials.tfrc.json`、`~/Library/Keychains` |
 | 起動時に実行されるファイル | シェルの起動ファイル（`~/.zshrc`、`~/.bashrc`、`~/.profile` など）、`~/Library/LaunchAgents`、`~/.config/autostart`、`~/.config/systemd` |
 | Claude Code の設定 | `~/.claude`、`~/.claude.json` |
 
