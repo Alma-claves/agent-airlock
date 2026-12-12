@@ -2,7 +2,8 @@
 # 版の番号（VERSION）と変更の記録（CHANGELOG.md）を扱う。手順は docs/release.md に定める。
 #
 # 使い方:
-#   sh tools/release.sh prepare X.Y.Z     VERSION を X.Y.Z にし、CHANGELOG の「未リリース」の中身を X.Y.Z の版にする
+#   sh tools/release.sh prepare X.Y.Z     VERSION を X.Y.Z にし、英語版と日本語版の CHANGELOG の、リリースしていない
+#                                         変更の中身を X.Y.Z の版にする
 #   sh tools/release.sh notes X.Y.Z       CHANGELOG から、X.Y.Z の版の中身を出す
 #   sh tools/release.sh check-tag vX.Y.Z  タグが VERSION と一致し、CHANGELOG にその版の中身があることを確かめる
 #
@@ -13,7 +14,9 @@ set -u
 ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P) || exit 2
 VERSION_FILE="$ROOT_DIR/VERSION"
 CHANGELOG_FILE="$ROOT_DIR/CHANGELOG.md"
-UNRELEASED=未リリース
+UNRELEASED=Unreleased
+JAPANESE_FILE="$ROOT_DIR/docs/ja/CHANGELOG.md"
+JAPANESE_UNRELEASED=未リリース
 
 die() {
     printf 'error: %s\n' "$1" >&2
@@ -39,24 +42,33 @@ is_newer() {
     }'
 }
 
-# CHANGELOG の、第 1 引数の見出し（「未リリース」か版の番号）の中身を出す。前後の空の行は除く。
+# CHANGELOG の、第 1 引数の見出し（リリースしていない変更か、版の番号）の中身を出す。前後の空の行は除く。第 2 引数は
+# ファイルで、なければ英語版を使う。
 section() {
     _body=$(awk -v title="$1" '
         /^## / { on = ($0 == "## " title || index($0, "## " title " - ") == 1); next }
-        on && (started || NF) { started = 1; print }' "$CHANGELOG_FILE") || return 1
+        on && (started || NF) { started = 1; print }' "${2:-$CHANGELOG_FILE}") || return 1
     [ -n "$_body" ] || return 1
     printf '%s\n' "$_body"
+}
+
+# 第 1 引数の CHANGELOG の、第 2 引数の見出しの下に、第 3 引数の版の見出しを足したものを出す。
+with_release() {
+    awk -v title="## $2" -v release="## $3" '
+        { print }
+        $0 == title { print ""; print release }' "$1"
 }
 
 prepare() {
     current=$(cat "$VERSION_FILE") || die "cannot read VERSION"
     is_newer "$1" "$current" || die "$1 is not newer than the current version (${current})"
     section "$UNRELEASED" >/dev/null || die "CHANGELOG has nothing under ${UNRELEASED}"
+    section "$JAPANESE_UNRELEASED" "$JAPANESE_FILE" >/dev/null || die "docs/ja/CHANGELOG.md has no unreleased changes"
     day=$(date +%F) || die "cannot get the date"
-    updated=$(awk -v title="## $UNRELEASED" -v release="## $1 - $day" '
-        { print }
-        $0 == title { print ""; print release }' "$CHANGELOG_FILE") || die "cannot read CHANGELOG"
+    updated=$(with_release "$CHANGELOG_FILE" "$UNRELEASED" "$1 - $day") || die "cannot read CHANGELOG"
+    japanese=$(with_release "$JAPANESE_FILE" "$JAPANESE_UNRELEASED" "$1 - $day") || die "cannot read docs/ja/CHANGELOG.md"
     printf '%s\n' "$updated" > "$CHANGELOG_FILE" || die "cannot write to CHANGELOG"
+    printf '%s\n' "$japanese" > "$JAPANESE_FILE" || die "cannot write to docs/ja/CHANGELOG.md"
     printf '%s\n' "$1" > "$VERSION_FILE" || die "cannot write to VERSION"
     printf 'version: %s -> %s\n' "$current" "$1"
 }

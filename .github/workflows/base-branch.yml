@@ -26,5 +26,5 @@ jobs:
               develop | fix/*) exit 0 ;;
             esac
           fi
-          echo "::error::main への PR は develop か fix/ のブランチからだけ出せます。宛先を develop に変えてください（docs/release.md）"
+          echo "::error::Only develop or a fix/ branch of this repository can open a PR to main. Change the base to develop (docs/release.md)"
           exit 1
