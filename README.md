@@ -1,141 +1,143 @@
 # agent-airlock
 
-Claude Code の Bash サンドボックスと権限の設定を、1 コマンドで導入するツールです。Claude が実行するコマンドの書き込み先と接続先を、OS のサンドボックスで制限します。許可されていない接続先やパスを使ってコマンドが失敗したときは、その接続先やパスを許可に加えても安全かを判定し、安全であれば、許可に加えるためのコマンドを提示します。
+[日本語](README.ja.md)
 
-## 特徴
+agent-airlock installs the Bash sandbox and permission settings for Claude Code with one command. It uses the OS sandbox to limit where the commands Claude runs can write and which hosts they can reach. When a command fails because it used a host or path that is not allowed, agent-airlock checks whether it is safe to allow that host or path. If it is, agent-airlock shows you the command that adds it.
 
-- **OS のサンドボックスで書き込み先と接続先を制限する**：Bash のコマンドを OS のサンドボックスの中で実行し、書き込み先と接続先を許可した範囲に制限します。この制限は、モデルの判断やコマンドの書き方によって変わりません
-- **許可の追加を判定して提案する**：コマンドが失敗すると、同梱のフックとスキルで原因を特定し、許可してよいかを判定して、最も狭い範囲を追加するコマンドを提示します。認証情報の場所など危険な値は、コマンドを実行しても設定に書き込まれません
-- **Bash と MCP の許可を規則で判定する**：Bash のコマンドと MCP のツールの呼び出しは、権限のルールとフックの規則で、承認なしで実行するか拒否するかを判定します。auto mode でも、許可の判定にモデルの判断を使いません
-- **MCP のツールを許可制にする**：MCP のツールは、利用者が許可したものだけを呼び出せます。新しいサーバーを導入するときの確認と設定は、スキル `mcp-onboard` を使って進められます
+## Features
 
-## 要件
+- **The OS sandbox limits writes and hosts**: Bash commands run inside the OS sandbox and can write and connect only where you allow it. The limit holds no matter what the model decides or how the command is written
+- **Additions are checked and suggested**: When a command fails, the bundled hook and skill find the cause, check whether to allow it, and show the command that adds the narrowest scope. Dangerous values, such as the location of credentials, are never written to the settings even if you run the command
+- **Rules decide what Bash and MCP may do**: For Bash commands and MCP tool calls, permission rules and hook rules decide whether to run them without approval or deny them. Even in auto mode, the decision to allow does not rely on the model
+- **MCP tools need your permission**: Only the MCP tools you allowed can be called. When you add a new server, the `mcp-onboard` skill guides you through the review and the settings
 
-Claude Code は v2.1.314 以降が必要です。OS ごとの対応と、事前に導入するコマンドは次のとおりです。
+## Requirements
 
-| OS | 対応 | 事前に導入するコマンド |
+Claude Code v2.1.314 or later is required. The table shows the supported OSes and the commands to install first.
+
+| OS | Supported | Commands to install first |
 |---|---|---|
-| macOS | 対応 | `jq` |
-| Linux、WSL2 | 対応 | `jq`、`bubblewrap`、`socat` |
-| Windows（ネイティブ） | 非対応 | — |
+| macOS | Yes | `jq` |
+| Linux, WSL2 | Yes | `jq`, `bubblewrap`, `socat` |
+| Windows (native) | No | — |
 
-## 導入
+## Install
 
 ```bash
 git clone https://github.com/Alma-claves/agent-airlock.git
 cd agent-airlock
 
-sh install.sh --list-profiles            # 選べるプロファイルを確かめる
-sh install.sh --dry-run --profile node   # 変更の内容を確かめる
-sh install.sh --profile node             # 導入する
+sh install.sh --list-profiles            # See the profiles you can choose
+sh install.sh --dry-run --profile node   # Check what will change
+sh install.sh --profile node             # Install
 ```
 
-導入したら Claude Code を開き直し、`/sandbox` の Config のタブで設定を確かめます。
+After installing, restart Claude Code and check the settings in the Config tab of `/sandbox`.
 
-`install.sh` は、`~/.claude/settings.json` に設定を加え、スキルとルールを `~/.claude` の下に置きます。既存の設定は保ち、書き換える前にバックアップを作ります。既存の値と食い違う項目があるときは、何も書き込まずに終了します。
+`install.sh` adds settings to `~/.claude/settings.json` and puts skills and rules under `~/.claude`. It keeps your existing settings and makes a backup before it changes the file. If a setting conflicts with an existing value, it stops without writing anything.
 
-### プロファイル
+### Profiles
 
-プロファイルは、言語やツールごとに必要な追加の設定をまとめたものです。パッケージの取得先、キャッシュの置き場所、サンドボックスの外で動かすコマンドなどが含まれます。どの環境でも使う標準の設定に、選んだプロファイルの設定を重ねて導入します。
+A profile is a set of extra settings for one language or tool, such as where packages are downloaded from, where caches are kept, and which commands run outside the sandbox. The profiles you choose are added on top of the base settings, which are used in every environment.
 
-`--profile node,jvm` のように「,」で区切って複数を指定できます。macOS では `macos` を自動で加えます。
+Separate profiles with a comma to choose more than one, as in `--profile node,jvm`. On macOS, `macos` is added automatically.
 
-| プロファイル | 用途 | 注意 |
+| Profile | For | Notes |
 |---|---|---|
-| `node` | npm、Yarn、pnpm | 書き込めるのはパッケージのキャッシュだけです。corepack の更新と `npx` は自分のターミナルで実行します |
-| `python` | pip、uv | |
-| `go` | Go のモジュール | `storage.googleapis.com` は誰でもデータを置けるホストのため、ここへの送信は防げません |
-| `jvm` | Gradle、Maven | `./gradlew` はサンドボックスの外で動き、Claude が書き換えたビルドスクリプトも実行します。信頼できないリポジトリでは使わないでください |
-| `docker` | Docker の状態の確認 | コンテナの操作は、利用者が `!` で実行します |
-| `macos` | macOS での証明書の検証 | |
-| `local-server` | 開発サーバーと `localhost` での確認 | マシンで待ち受けているほかのサービスにも接続できます |
+| `node` | npm, Yarn, pnpm | Only the package caches are writable. Run corepack updates and `npx` in your own terminal |
+| `python` | pip, uv | |
+| `go` | Go modules | Anyone can store data on `storage.googleapis.com`, so sending data there cannot be prevented |
+| `jvm` | Gradle, Maven | `./gradlew` runs outside the sandbox, including build scripts that Claude has changed. Do not use this profile in a repository you do not trust |
+| `docker` | Checking the state of Docker | You run container operations yourself with `!` |
+| `macos` | Certificate verification on macOS | |
+| `local-server` | Development servers and checks on `localhost` | Commands can also connect to other services listening on your machine |
 
-用途に合うプロファイルがないときは、自分で作れます。Claude Code でスキル `airlock-profile` を使うと、Claude がツールの公式の文書や、個別に追加した許可から案を作って検査します。保存と導入は、利用者が自分のターミナルで行います。作ったプロファイルは `~/.claude/agent-airlock/profiles/` に置かれ、同梱のプロファイルと同じように `--profile` で選べます。手順は[許可フロー](docs/allowance-flow.md)の 8 章にあります。
+If no profile fits your needs, you can make one. With the `airlock-profile` skill in Claude Code, Claude drafts a profile from the official documentation of the tool or from the allowances you added one by one, and checks it. You save and install it in your own terminal. Your profile is stored in `~/.claude/agent-airlock/profiles/`, and you can choose it with `--profile` just like a bundled one. For the steps, see section 8 of [Allowance flow](docs/allowance-flow.md).
 
-## 使い方
+## Usage
 
-### 導入後の動作
+### What changes after you install
 
-標準の設定での、操作ごとの扱いは次のとおりです。
+With the base settings, each operation is handled as follows.
 
-| 操作 | 扱い |
+| Operation | How it is handled |
 |---|---|
-| Bash のコマンド | OS のサンドボックスの中で実行します。書き込めるのは作業ディレクトリと一時ディレクトリだけです |
-| 通信 | 接続できるのは GitHub のホストだけです。ほかの接続先は、確認なしで拒否します |
-| 認証情報の読み取り | `~/.ssh`、`~/.aws`、`~/.config/gh`、`~/.claude.json` などは、コマンドからもファイル操作ツールからも読めません |
-| `git fetch`、`gh` の読み取り | 認証情報を使うため、サンドボックスの外で承認なしに実行します。`git fetch` は、`git fetch origin` など引数を固定した形に限ります |
-| `git push`、履歴の書き換え、PR の作成やマージ | Claude は実行できません。必要なときは、利用者がプロンプトで `!` を付けて実行します |
-| auto mode の承認プロンプト | スキルに同梱したスクリプトの単純な呼び出しだけを許可します。それ以外は拒否し、Claude のルールに従って書き直すよう短い文で伝えます |
-| MCP のツール | 利用者が許可したツールだけを呼び出せます |
+| Bash commands | Run inside the OS sandbox. They can write only to the working directory and the temporary directory |
+| Network | Only GitHub hosts can be reached. Other hosts are denied without asking |
+| Reading credentials | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude.json`, and others cannot be read by commands or by the file tools |
+| `git fetch` and read operations of `gh` | Run outside the sandbox without approval, because they need credentials. `git fetch` is limited to forms with fixed arguments, such as `git fetch origin` |
+| `git push`, rewriting history, creating or merging PRs | Claude cannot run them. When you need one, run it yourself at the prompt with `!` |
+| Approval prompts in auto mode | Only simple calls to scripts bundled with a skill are allowed. Everything else is denied, with a short message that tells Claude to rewrite the command according to its rules |
+| MCP tools | Only the tools you allowed can be called |
 
-この範囲で足りないときは、次の 2 つの場面で許可を追加します。どちらも、Claude が判定とコマンドの提案を行い、利用者が自分のターミナルでコマンドを実行して設定に加えます。
+When this is not enough, you add an allowance in one of two situations. In both, Claude checks the value and suggests a command, and you run the command in your own terminal to add it to the settings.
 
-1. コマンドがサンドボックスで失敗したとき
-2. MCP のツールが拒否されたとき
+1. When a command fails in the sandbox
+2. When an MCP tool is blocked
 
-### 1. コマンドがサンドボックスで失敗したとき
+### 1. When a command fails in the sandbox
 
-ツールのキャッシュの場所や、パッケージの取得先が許可されていないと、コマンドは失敗します。
+A command fails when the cache location of a tool or the download source of a package is not allowed.
 
-1. フックが失敗の出力から接続先やパスを取り出して、許可してよいかを判定し、結果を会話に表示します
-2. Claude がスキル `sandbox-allow` の手順で原因を特定し、最も狭い許可の範囲（そのコマンド 1 回だけ、そのセッションだけ、恒久）を提案します
-3. 恒久の許可が必要なときは、提案されたコマンドを、利用者が自分のターミナルで実行します
+1. A hook takes the hosts and paths from the error output, checks whether they can be allowed, and shows the result in the conversation
+2. Claude follows the `sandbox-allow` skill to find the cause, and suggests the narrowest scope: that one command, that session, or permanent
+3. If you need a permanent allowance, run the suggested command in your own terminal
 
 ```bash
-sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add domain downloads.example.com --reason "使い道"
+sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add domain downloads.example.com --reason "what it is for"
 ```
 
-認証情報のフォルダや、IP アドレスで指定した接続先など、許可すると危険なものは、コマンドを実行しても設定に書き込まれません。
+Values that are dangerous to allow, such as folders with credentials or hosts given as IP addresses, are not written to the settings even if you run the command.
 
-### 2. MCP のツールが拒否されたとき
+### 2. When an MCP tool is blocked
 
-まだ許可していない MCP のツールを Claude が呼ぶと、フックが呼び出しを拒否します。導入する前から使っていたツールも、許可するまでは呼び出せません。
+When Claude calls an MCP tool that you have not allowed yet, a hook blocks the call. Tools you used before installing agent-airlock are also blocked until you allow them.
 
-1. 拒否の理由として、そのツールを許可するコマンドと拒否するコマンドが表示されます
-2. ツールが外の状態を変えない（読み取りだけの）ものなら `mcpallow`、変えるものなら `mcpdeny` のコマンドを、利用者が自分のターミナルで実行します。判断がつかないものは `mcpdeny` にします
+1. The reason for the block shows one command that allows the tool and one that denies it
+2. Run one of them in your own terminal: `mcpallow` if the tool does not change external state (read-only), or `mcpdeny` if it does. If you are not sure, use `mcpdeny`
 
 ```bash
 A=~/.claude/skills/sandbox-allow/scripts/allow.sh
-sh "$A" add mcpallow mcp__example__get_item --reason "使い道" --yes
-sh "$A" add mcpdeny mcp__example__create_item --reason "使い道"
+sh "$A" add mcpallow mcp__example__get_item --reason "what it is for" --yes
+sh "$A" add mcpdeny mcp__example__create_item --reason "what it is for"
 ```
 
-使わないツールについて、前もって許可か拒否を設定する必要はありません。MCP サーバーを新しく導入するときや、複数のツールの許可と拒否をまとめて設定したいときは、スキル `mcp-onboard` を使えます。手順は[許可フロー](docs/allowance-flow.md)の 7 章にあります。
+You do not need to allow or deny tools you do not use. To add a new MCP server, or to allow and deny several tools at once, use the `mcp-onboard` skill. For the steps, see section 7 of [Allowance flow](docs/allowance-flow.md).
 
-## 更新と解除
+## Update and uninstall
 
-`main` には、リリース済みの内容だけが入っています。版ごとの変更は [CHANGELOG](CHANGELOG.md) にあります。
+`main` contains only released content. The [CHANGELOG](CHANGELOG.md) lists the changes in each version.
 
 ```bash
 git pull
-sh install.sh --version                  # 手元の版と、導入済みの版を確かめる
-sh install.sh --dry-run --profile node   # 変更の内容を確かめる
-sh install.sh --profile node             # 更新する
+sh install.sh --version                  # See the version you have here and the one installed
+sh install.sh --dry-run --profile node   # Check what will change
+sh install.sh --profile node             # Update
 
-sh install.sh --uninstall --dry-run      # 解除する内容を確かめる
-sh install.sh --uninstall                # 解除する
+sh install.sh --uninstall --dry-run      # Check what will be removed
+sh install.sh --uninstall                # Uninstall
 ```
 
-このツールが加えた値は、台帳（`~/.claude/agent-airlock.manifest.json`）に記録しています。更新では、標準やプロファイルから外れた値だけを除きます。解除では、台帳にある値と、導入したスキルとルールを消します。利用者が自分で加えた値や書き換えた値と、自作のプロファイルのファイルは、どちらの場合も残ります。
+The values this tool added are recorded in a manifest (`~/.claude/agent-airlock.manifest.json`). An update removes only the values that are no longer in the base settings or your profiles. Uninstalling removes the values in the manifest and the installed skills and rules. In both cases, the values you added or changed yourself and the files of your own profiles are kept.
 
-## 文書
+## Documentation
 
-| 文書 | 内容 |
+| Document | Content |
 |---|---|
-| [サンドボックスのルール](docs/sandbox-rules.md) | 設定の値とその理由 |
-| [許可フロー](docs/allowance-flow.md) | 許可を追加するときの手順と判定の基準、MCP サーバーの導入、プロファイルの作成と修正 |
-| [アーキテクチャ](docs/architecture.md) | 構成要素、制限の層、処理の流れ、防げないこと |
-| [Claude のルール](rules/sandbox.md) | サンドボックスの中で Claude が従うコマンドの書き方 |
-| [リリースの手順](docs/release.md) | ブランチの役割、変更の記録、版を出す手順 |
+| [Sandbox rules](docs/sandbox-rules.md) | The setting values and the reasons for them |
+| [Allowance flow](docs/allowance-flow.md) | Steps and criteria for adding an allowance, adding MCP servers, creating and editing profiles |
+| [Architecture](docs/architecture.md) | Components, layers of restriction, order of processing, what cannot be prevented |
+| [Rules for Claude](rules/sandbox.md) | How Claude writes commands inside the sandbox |
+| [Release process](docs/release.md) | Roles of the branches, recording changes, steps to make a release |
 
-## テスト
+## Tests
 
 ```bash
 for s in /bin/sh /bin/dash; do TEST_SHELL="$s" "$s" tests/run.sh; done
 ```
 
-一部だけを実行するときは、`sh tests/run.sh tests/test_install.sh` のようにファイルを指定します。テストは、ファイルごとに同時に実行します。一時ディレクトリの中で動き、実際の `~/.claude` は変更しません。
+To run only some of the tests, name the files, as in `sh tests/run.sh tests/test_install.sh`. The test files run at the same time. They work in a temporary directory and do not change your real `~/.claude`.
 
-## ライセンス
+## License
 
 [MIT License](LICENSE)

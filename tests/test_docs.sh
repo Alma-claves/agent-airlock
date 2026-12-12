@@ -1,40 +1,7 @@
-# docs/sandbox-rules.md の 3 章の件数が config/ と一致し、公開に向かない内容がないことを検査する。
+# サンドボックスのルール（英語版と日本語版）の 3 章の件数が config/ と一致し、公開に向かない内容がないことを検査する。
 # tests/run.sh から読み込まれる。
 
-DOC_STANDARD=$(sed -n '/^### 3\.1/,/^### 3\.2/p' docs/sandbox-rules.md)
-DOC_PROFILES=$(sed -n '/^### 3\.2/,/^### 3\.3/p' docs/sandbox-rules.md)
-
-check_standard_count() {
-    key=$1
-    filter=$2
-    expected=$(jq -r "$filter" config/base.json)
-    actual=$(printf '%s\n' "$DOC_STANDARD" | grep -F "| \`$key\` |" | awk -F'|' '{ gsub(/ /, "", $6); print $6 }')
-    if [ "$expected" = "$actual" ]; then
-        pass
-    else
-        fail "3 章の $key の件数が config/base.json と一致する" "期待: $expected / 文書: $actual"
-    fi
-}
-
-while read -r key filter; do
-    [ -n "$key" ] && check_standard_count "$key" "$filter"
-done <<'LIST'
-sandbox.filesystem.denyWrite .sandbox.filesystem.denyWrite|length
-sandbox.credentials.files .sandbox.credentials.files|length
-sandbox.credentials.envVars .sandbox.credentials.envVars|length
-sandbox.network.allowedDomains .sandbox.network.allowedDomains|length
-sandbox.excludedCommands .sandbox.excludedCommands|length
-permissions.allow .permissions.allow|length
-permissions.deny .permissions.deny|length
-hooks.PostToolUseFailure .hooks.PostToolUseFailure|length
-hooks.PermissionRequest .hooks.PermissionRequest|length
-hooks.PreToolUse .hooks.PreToolUse|length
-LIST
-
-# config/base.json の、値が配列か真偽値の設定項目（葉のパス）が、どれも 3.1 の表の設定項目の列に現れる。
-# 配列の中には入らない。表の 1 行にまとめた項目も、それぞれが `<設定項目>` の形で現れれば満たす。
-# 理由や注意点の文で触れているだけの項目は、表に行がないものとして落とす。
-DOC_STANDARD_KEY_CELLS=$(printf '%s\n' "$DOC_STANDARD" | awk -F'|' '/^\| [0-9]+ \|/ { print $4 }')
+# config/base.json の、値が配列か真偽値の設定項目（葉のパス）。配列の中には入らない。
 STANDARD_KEYS=$(jq -r '
   def leaves:
     to_entries[]
@@ -43,16 +10,6 @@ STANDARD_KEYS=$(jq -r '
       elif (.value | type) == "array" or (.value | type) == "boolean" then [$key]
       else empty end;
   leaves | join(".")' config/base.json)
-while IFS= read -r key; do
-    [ -n "$key" ] || continue
-    if printf '%s\n' "$DOC_STANDARD_KEY_CELLS" | grep -qF "\`$key\`"; then
-        pass
-    else
-        fail "3.1 の表の設定項目の列に config/base.json の設定項目がある: $key"
-    fi
-done <<LIST
-$STANDARD_KEYS
-LIST
 
 PROFILE_FILTER='
   def count($name; $values):
@@ -65,27 +22,61 @@ PROFILE_FILTER='
     count("deny"; .permissions.deny),
     count("allowMachLookup"; .sandbox.network.allowMachLookup),
     (if .sandbox.network.allowLocalBinding == true then "`allowLocalBinding` true" else empty end)
-  ] | join("、")'
+  ] | join($separator)'
 
-for profile_file in config/profiles/*.json; do
-    profile=$(basename "$profile_file" .json)
-    expected=$(jq -r "$PROFILE_FILTER" "config/profiles/$profile.json")
-    actual=$(printf '%s\n' "$DOC_PROFILES" | grep -F "| \`$profile\` |" | awk -F'|' '{ s = $5; gsub(/^ +| +$/, "", s); print s }')
-    if [ "$expected" = "$actual" ]; then
-        pass
-    else
-        fail "3 章のプロファイル $profile の設定が config/ と一致する" "期待: $expected / 文書: $actual"
-    fi
-done
+# 第 1 引数の文書の 3 章を config/ と照らす。第 2 引数は、プロファイルの表の「追加する設定」の列の区切りである。
+check_rules_doc() {
+    doc=$1
+    separator=$2
+    standard=$(sed -n '/^### 3\.1/,/^### 3\.2/p' "$doc")
+    profiles=$(sed -n '/^### 3\.2/,/^### 3\.3/p' "$doc")
 
-assert_empty "公開する文書に未確定事項がない" "$(grep -n '未確定' docs/sandbox-rules.md)"
+    while read -r key filter; do
+        [ -n "$key" ] || continue
+        expected=$(jq -r "$filter" config/base.json)
+        actual=$(printf '%s\n' "$standard" | grep -F "| \`$key\` |" | awk -F'|' '{ gsub(/ /, "", $6); print $6 }')
+        assert_eq "$doc: 3.1 の $key の件数が config/base.json と一致する" "$expected" "$actual"
+    done <<'LIST'
+sandbox.filesystem.denyWrite .sandbox.filesystem.denyWrite|length
+sandbox.credentials.files .sandbox.credentials.files|length
+sandbox.credentials.envVars .sandbox.credentials.envVars|length
+sandbox.network.allowedDomains .sandbox.network.allowedDomains|length
+sandbox.excludedCommands .sandbox.excludedCommands|length
+permissions.allow .permissions.allow|length
+permissions.deny .permissions.deny|length
+hooks.PostToolUseFailure .hooks.PostToolUseFailure|length
+hooks.PermissionRequest .hooks.PermissionRequest|length
+hooks.PreToolUse .hooks.PreToolUse|length
+LIST
+
+    # どの設定項目も、3.1 の表の設定項目の列に `<設定項目>` の形で現れる。表の 1 行にまとめた項目も、それぞれが現れれば
+    # 満たす。理由や注意点の文で触れているだけの項目は、表に行がないものとして落とす。
+    key_cells=$(printf '%s\n' "$standard" | awk -F'|' '/^\| [0-9]+ \|/ { print $4 }')
+    while IFS= read -r key; do
+        [ -n "$key" ] || continue
+        assert_contains "$doc: 3.1 の表の設定項目の列に config/base.json の設定項目がある" "$key_cells" "\`$key\`"
+    done <<LIST
+$STANDARD_KEYS
+LIST
+
+    for profile_file in config/profiles/*.json; do
+        profile=$(basename "$profile_file" .json)
+        expected=$(jq -r --arg separator "$separator" "$PROFILE_FILTER" "$profile_file")
+        actual=$(printf '%s\n' "$profiles" | grep -F "| \`$profile\` |" | awk -F'|' '{ s = $5; gsub(/^ +| +$/, "", s); print s }')
+        assert_eq "$doc: 3.2 のプロファイル $profile の設定が config/ と一致する" "$expected" "$actual"
+    done
+
+    assert_empty "$doc: 未確定の事項がない" "$(grep -nE '未確定|TBD|TODO' "$doc")"
+}
+check_rules_doc docs/sandbox-rules.md ", "
+check_rules_doc docs/ja/sandbox-rules.md "、"
 
 # mcpserver は、判定の理由を読む前に貼れる --yes 付きの例を置かない（先に check で理由を読む。許可フローの 7.3）。
 assert_empty "README と許可フローに、add mcpserver と --yes が同じ行にある例がない" \
-    "$(grep -n 'add mcpserver.*--yes\|--yes.*add mcpserver' README.md docs/allowance-flow.md)"
+    "$(grep -n 'add mcpserver.*--yes\|--yes.*add mcpserver' README.md README.ja.md docs/allowance-flow.md docs/ja/allowance-flow.md)"
 
-# 文書の中の相対リンクの先が存在する。
-for doc in README.md docs/*.md rules/*.md; do
+# 文書の中の相対リンクの先が存在する。日本語版は、日本語版どうしでリンクする。
+for doc in README.md README.ja.md CHANGELOG.md docs/*.md docs/ja/*.md rules/*.md; do
     doc_dir=$(dirname "$doc")
     links=$(grep -oE '\]\([^)#]+' "$doc" | sed 's/^](//' | grep -vE '^[a-z]+:' || true)
     while IFS= read -r link; do
@@ -96,7 +87,9 @@ $links
 LIST
 done
 
-# architecture.md の 3.1 以降の表の番号は、1 から出てくる順に並ぶ。
-numbers=$(sed -n '/^### 3\.1/,$p' docs/architecture.md | sed -n 's/^| \([0-9][0-9]*\) |.*/\1/p' | tr '\n' ' ')
-expected=$(seq 1 "$(printf '%s\n' $numbers | wc -l)" | tr '\n' ' ')
-assert_eq "architecture.md: 表の番号が出てくる順に並ぶ" "$expected" "$numbers"
+# アーキテクチャの 3.1 以降の表の番号は、1 から出てくる順に並ぶ。
+for doc in docs/architecture.md docs/ja/architecture.md; do
+    numbers=$(sed -n '/^### 3\.1/,$p' "$doc" | sed -n 's/^| \([0-9][0-9]*\) |.*/\1/p' | tr '\n' ' ')
+    expected=$(seq 1 "$(printf '%s\n' $numbers | wc -l)" | tr '\n' ' ')
+    assert_eq "$doc: 表の番号が出てくる順に並ぶ" "$expected" "$numbers"
+done

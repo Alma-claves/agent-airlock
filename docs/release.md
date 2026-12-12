@@ -1,44 +1,45 @@
-# リリースの手順
+# Release process
 
-- 対象: このリポジトリに変更を加える人と、版を出す人
-- 定めること: ブランチの役割、変更の記録、版の番号、版を出す手順、GitHub の設定
+- For: people who change this repository and people who make releases
+- Covers: the roles of the branches, recording changes, version numbers, the steps to make a release, GitHub settings
 
-## 1. ブランチとタグ
+## 1. Branches and tags
 
-| 場所 | 役割 | 入れるもの |
+| Place | Role | What goes in |
 |---|---|---|
-| `main` | リリース済みの内容。利用者の `git clone` と `git pull` が受け取る。GitHub の既定のブランチ | `develop` からのリリースの PR と、緊急の修正（`fix/`）の PR だけ |
-| `develop` | 次の版の変更を集める | 日々の PR |
-| `vX.Y.Z` のタグ | 版を固定する | `main` のコミットに付ける |
+| `main` | Released content. This is what users get with `git clone` and `git pull`. It is the default branch on GitHub | Only release PRs from `develop` and hotfix PRs (`fix/`) |
+| `develop` | Collects the changes for the next version | Everyday PRs |
+| `vX.Y.Z` tags | Fix a version | Put on a commit of `main` |
 
-既定のブランチが `main` のため、PR の宛先は初めに `main` になっている。日々の PR では `develop` に変える。`main` への PR は、`develop` か `fix/` からのもの以外を CI（`base-branch`）が止める。
+Because the default branch is `main`, the base of a new PR starts as `main`. For everyday PRs, change it to `develop`. CI (`base-branch`) stops any PR to `main` that does not come from `develop` or `fix/`.
 
-## 2. 日々の変更
+## 2. Everyday changes
 
-1. `develop` から `<type>/<slug>` のブランチを作る
-2. 利用者に関係する変更は、同じ PR で `CHANGELOG.md` の「未リリース」に 1 行で書く。見出しは `### 追加`、`### 変更`、`### 修正` を使う。利用者が更新のときに行う作業があれば、その行に書く
-3. `develop` に PR を出す。CI（`test`）が macOS と Linux で全テストを実行する
+1. Create a `<type>/<slug>` branch from `develop`
+2. If a change matters to users, add one line for it under "Unreleased" in `CHANGELOG.md` in the same PR. Use the headings `### Added`, `### Changed`, and `### Fixed`. If users have to do something when they update, write it in that line
+3. Open a PR to `develop`. CI (`test`) runs all the tests on macOS and Linux
+4. When you change a document, make the same change in its Japanese version (`README.ja.md` or `docs/ja/`) in the same PR. `tests/test_translations.sh` fails when the headings, tables, commands, or code words differ
 
-## 3. 版の番号
+## 3. Version numbers
 
-| 変更 | 上げる番号（`1.0.0` より前） |
+| Change | Number to raise (before `1.0.0`) |
 |---|---|
-| 機能の追加、既存の動作や設定の値が変わる変更 | `0.X.0` |
-| 修正だけ | `0.x.Y` |
+| A new feature, or a change to existing behavior or setting values | `0.X.0` |
+| Fixes only | `0.x.Y` |
 
-## 4. 版を出す
+## 4. Make a release
 
-変更をまとめて出す。例は `0.2.0` である。
+Changes are released together. The example uses `0.2.0`.
 
-1. `develop` から `chore/release-0.2.0` のブランチを作り、次を実行する。`VERSION` が変わり、CHANGELOG の「未リリース」の中身が `0.2.0` の版になる
+1. Create the branch `chore/release-0.2.0` from `develop` and run the following. `VERSION` changes, and the content under "Unreleased" in the CHANGELOG becomes version `0.2.0`
 
    ```bash
    sh tools/release.sh prepare 0.2.0
    ```
 
-2. CHANGELOG を読み直し、`chore: release v0.2.0` でコミットして、`develop` に PR を出して取り込む
-3. `develop` から `main` に PR を出し、**Create a merge commit** で取り込む。squash と rebase は使わない。`main` と `develop` の履歴が分かれ、次の版で同じ変更が食い違うためである
-4. `main` の先頭にタグを付けて push する
+2. Read the CHANGELOG again, commit with `chore: release v0.2.0`, and open and merge a PR to `develop`
+3. Open a PR from `develop` to `main` and merge it with **Create a merge commit**. Do not use squash or rebase. They split the histories of `main` and `develop`, and the same changes would conflict in the next version
+4. Tag the tip of `main` and push the tag
 
    ```bash
    git fetch origin
@@ -46,26 +47,26 @@
    git push origin v0.2.0
    ```
 
-5. CI（`release`）が、タグと `VERSION` と CHANGELOG が合うこと、タグが `main` にあること、全テストが通ることを確かめ、CHANGELOG の中身で GitHub のリリースを作る
+5. CI (`release`) checks that the tag, `VERSION`, and the CHANGELOG match, that the tag is on `main`, and that all the tests pass. It then creates a GitHub release with the content of the CHANGELOG
 
-CI が失敗したときは、リリースは作られない。一時的な失敗なら、Actions の画面で実行し直す。中身の誤りなら、タグを動かさずに、修正を入れた次の番号の版を出す。
+If CI fails, no release is created. If the failure was temporary, run it again from the Actions page. If the content was wrong, do not move the tag. Release the fix as the next version number.
 
-## 5. 緊急の修正
+## 5. Hotfixes
 
-セキュリティに関わる修正など、次の版を待てないときに使う。
+Use this when a fix cannot wait for the next version, such as a security fix.
 
-1. `main` から `fix/<slug>` のブランチを作り、修正と、CHANGELOG の「未リリース」の行を書く
-2. 同じブランチで `sh tools/release.sh prepare 0.2.1` を実行し、`main` に PR を出してマージコミットで取り込む
-3. 4 章の 4 と同じく、タグを付けて push する
-4. `main` から `develop` に PR を出して、マージコミットで取り込む。CHANGELOG が食い違ったときは、`develop` の「未リリース」の中身を一番上に残し、その下に修正の版を置く
+1. Create a `fix/<slug>` branch from `main`, and write the fix and its line under "Unreleased" in both changelogs
+2. On the same branch, run `sh tools/release.sh prepare 0.2.1`, open a PR to `main`, and merge it with a merge commit
+3. Tag and push as in step 4 of section 4
+4. Open a PR from `main` to `develop` and merge it with a merge commit. If either of the two changelogs conflicts, keep the "Unreleased" content of `develop` at the top and put the hotfix version below it
 
-## 6. GitHub の設定
+## 6. GitHub settings
 
-リポジトリの Settings で、一度だけ設定する。
+Set these once in the Settings of the repository.
 
-| 対象 | 設定 |
+| Target | Setting |
 |---|---|
-| `main` と `develop` の保護（Rules → Rulesets） | PR を必須にする。force push と削除を禁止する |
-| 必須の検査 | `main` と `develop` の両方に、`base-branch` と、`test (ubuntu-latest, /bin/sh)`、`test (ubuntu-latest, /bin/dash)`、`test (macos-latest, /bin/sh)`、`test (macos-latest, /bin/dash)`。検査の名前は、CI が一度動いた後に選べる |
-| `v*` のタグの保護 | 更新と削除を禁止する |
-| Pull Requests | Allow merge commits を有効にする |
+| Protection of `main` and `develop` (Rules → Rulesets) | Require a PR. Block force pushes and deletion |
+| Required checks | For both `main` and `develop`: `base-branch`, `test (ubuntu-latest, /bin/sh)`, `test (ubuntu-latest, /bin/dash)`, `test (macos-latest, /bin/sh)`, and `test (macos-latest, /bin/dash)`. You can select a check after CI has run once |
+| Protection of `v*` tags | Block updates and deletion |
+| Pull Requests | Turn on Allow merge commits |

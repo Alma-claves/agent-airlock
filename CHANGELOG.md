@@ -1,27 +1,28 @@
-# 変更の記録
+# Changelog
 
-利用者に関係する変更を、版ごとに記録する。書き方とリリースの手順は[リリースの手順](docs/release.md)に定める。
+This file records the changes that matter to users, by version. For how to write entries and make a release, see [Release process](docs/release.md).
 
-## 未リリース
+## Unreleased
 
-### 追加
+### Added
 
-- プロファイルを作成・修正するスキル `airlock-profile` と、検査・保存のスクリプト `profile.sh`
-- 自作のプロファイル（`~/.claude/agent-airlock/profiles/`）を `install.sh --profile` で選べるようにした
-- `install.sh --version` で、手元の版と導入済みの版を表示する。導入した版は台帳に記録する
+- The `airlock-profile` skill, which creates and edits profiles, and the `profile.sh` script, which checks and saves them
+- Your own profiles (`~/.claude/agent-airlock/profiles/`) can be chosen with `install.sh --profile`
+- `install.sh --version` shows the version you have here and the one installed. The installed version is recorded in the manifest
 
-### 変更
+### Changed
 
-- コマンドの出力とフックの文を英語にした
-- `install.sh` の表示を、変わる設定を項目ごとに示す形にした。`--dry-run` では変わる値をすべて、実行したときは件数を示す
-- auto mode で Bash の承認プロンプトを拒否するときの文を短くした
-- Okta、Vault、Terraform の認証情報を、標準の設定で読み取りを拒否する場所と、`allow.sh` が許可の追加を断る場所に加えた
+- Documentation is now in English. Japanese versions are in `README.ja.md` and `docs/ja/`
+- The output of the commands and the messages of the hooks are now in English
+- `install.sh` now shows the settings that change, grouped by setting. `--dry-run` shows every value, and a real run shows the counts
+- The message shown when a Bash approval prompt is denied in auto mode is shorter
+- The credentials of Okta, Vault, and Terraform were added to the locations the base settings deny reading and to the locations that `allow.sh` refuses to allow
 
-### 修正
+### Fixed
 
-- `install.sh --home` に相対パスを渡すと、設定がすでにあるときに失敗した
-- `--profile macos` を macOS で指定すると、台帳に `macos` が 2 つ並んだ
+- `install.sh --home` failed with a relative path when settings already existed
+- Passing `--profile macos` on macOS recorded `macos` twice in the manifest
 
 ## 0.1.0 - 2026-12-06
 
-- 最初の版
+- First version

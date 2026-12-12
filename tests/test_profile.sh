@@ -25,7 +25,7 @@ printf '%s\n' "$PROFILE_RUST" > "$PROFILE_DRAFT"
 output=$(profile_run check "$PROFILE_DRAFT")
 assert_eq "check: 正しければ終了コード 0" 0 "$?"
 assert_eq "check: 結果は ok" ok "$(profile_field "$output" result)"
-assert_eq "check: 追加する設定の件数を示す" '`allowedDomains` 2、`allowRead` 1、`allowWrite` 1' "$(profile_field "$output" settings)"
+assert_eq "check: 追加する設定の件数を示す" '`allowedDomains` 2, `allowRead` 1, `allowWrite` 1' "$(profile_field "$output" settings)"
 if [ -e "$PROFILE_HOME/.claude/agent-airlock" ]; then fail "check: 何も書き込まない"; else pass; fi
 
 # check: 確認が要る値。
