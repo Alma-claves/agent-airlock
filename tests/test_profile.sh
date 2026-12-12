@@ -51,39 +51,39 @@ while IFS='|' read -r label json expected; do
     assert_eq "refuse（${label}）: 結果は refuse" refuse "$(profile_field "$output" result)"
     assert_contains "refuse（${label}）: 理由を示す" "$output" "$expected"
 done <<'LIST'
-JSON でない|not json|JSON として読めない
-オブジェクトでない|[]|JSON のオブジェクトで書く
-空|{}|設定する値がない
-null|{"sandbox":null}|null は置けない
-知らない項目|{"hooks":{}}|hooks はプロファイルに置けない項目
-安全の項目|{"sandbox":{"enabled":false}}|sandbox.enabled はプロファイルに置けない項目
-追加ディレクトリ|{"permissions":{"additionalDirectories":["~/work"]}}|permissions.additionalDirectories はプロファイルに置けない項目
-承認を挟む設定|{"permissions":{"ask":["Bash(rm *)"]}}|permissions.ask はプロファイルに置けない項目
-配列でない|{"sandbox":{"network":{"allowedDomains":"example.com"}}}|文字列の配列で書く
-オブジェクトでない項目|{"sandbox":{"network":[]}}|sandbox.network はオブジェクトで書く
-重複|{"sandbox":{"network":{"allowedDomains":["example.com","example.com"]}}}|重複している
-前後の空白|{"sandbox":{"network":{"allowedDomains":[" example.com"]}}}|前後の空白
-false|{"sandbox":{"network":{"allowLocalBinding":false}}}|true だけを置ける
-MCP の許可|{"permissions":{"allow":["mcp__example__get_item"]}}|Bash(...) の形でない
-広い禁止|{"permissions":{"deny":["Bash(*)"]}}|範囲が広すぎる
-関係のない許可|{"sandbox":{"excludedCommands":["terraform plan *"]},"permissions":{"allow":["Bash(terraform plan *)","Bash(rm *)"]}}|excludedCommands のコマンドの操作でない
-扱いのないコマンド|{"sandbox":{"excludedCommands":["terraform plan *"]}}|allow か deny の規則がない
-git の禁止の形|{"permissions":{"deny":["Bash(git stash *)"]}}|Bash(git * stash *) の形が並んでいない
+JSON でない|not json|not valid JSON
+オブジェクトでない|[]|must be a JSON object
+空|{}|no values
+null|{"sandbox":null}|null is not allowed
+知らない項目|{"hooks":{}}|hooks cannot be set in a profile
+安全の項目|{"sandbox":{"enabled":false}}|sandbox.enabled cannot be set in a profile
+追加ディレクトリ|{"permissions":{"additionalDirectories":["~/work"]}}|permissions.additionalDirectories cannot be set in a profile
+承認を挟む設定|{"permissions":{"ask":["Bash(rm *)"]}}|permissions.ask cannot be set in a profile
+配列でない|{"sandbox":{"network":{"allowedDomains":"example.com"}}}|must be an array of strings
+オブジェクトでない項目|{"sandbox":{"network":[]}}|sandbox.network must be an object
+重複|{"sandbox":{"network":{"allowedDomains":["example.com","example.com"]}}}|more than once
+前後の空白|{"sandbox":{"network":{"allowedDomains":[" example.com"]}}}|surrounding spaces
+false|{"sandbox":{"network":{"allowLocalBinding":false}}}|can only be true
+MCP の許可|{"permissions":{"allow":["mcp__example__get_item"]}}|is not a Bash(...) rule
+広い禁止|{"permissions":{"deny":["Bash(*)"]}}|is too broad
+関係のない許可|{"sandbox":{"excludedCommands":["terraform plan *"]},"permissions":{"allow":["Bash(terraform plan *)","Bash(rm *)"]}}|is not an operation of a command in excludedCommands
+扱いのないコマンド|{"sandbox":{"excludedCommands":["terraform plan *"]}}|has no allow or deny rule
+git の禁止の形|{"permissions":{"deny":["Bash(git stash *)"]}}|needs Bash(git * stash *) next to it
 IP アドレス|{"sandbox":{"network":{"allowedDomains":["192.0.2.1"]}}}|refuse: domain 192.0.2.1
 認証情報|{"sandbox":{"filesystem":{"allowRead":["~/.ssh"]}}}|refuse: read ~/.ssh
 インタープリタ|{"sandbox":{"excludedCommands":["python3 *"]},"permissions":{"allow":["Bash(python3 *)"]}}|refuse: exclude python3 *
-Gradle の中|{"sandbox":{"filesystem":{"allowWrite":["~/.gradle/caches"]}}}|置き換えられる
-npm の全体|{"sandbox":{"filesystem":{"allowWrite":["~/.npm"]}}}|置き換えられる
-pnpm のホーム|{"sandbox":{"filesystem":{"allowWrite":["~/Library/pnpm"]}}}|置き換えられる
-Playwright のブラウザー（macOS）|{"sandbox":{"filesystem":{"allowWrite":["~/Library/Caches/ms-playwright"]}}}|置き換えられる
-Playwright のブラウザー（Linux）|{"sandbox":{"filesystem":{"allowWrite":["~/.cache/ms-playwright/chromium-1"]}}}|置き換えられる
+Gradle の中|{"sandbox":{"filesystem":{"allowWrite":["~/.gradle/caches"]}}}|could replace a program
+npm の全体|{"sandbox":{"filesystem":{"allowWrite":["~/.npm"]}}}|could replace a program
+pnpm のホーム|{"sandbox":{"filesystem":{"allowWrite":["~/Library/pnpm"]}}}|could replace a program
+Playwright のブラウザー（macOS）|{"sandbox":{"filesystem":{"allowWrite":["~/Library/Caches/ms-playwright"]}}}|could replace a program
+Playwright のブラウザー（Linux）|{"sandbox":{"filesystem":{"allowWrite":["~/.cache/ms-playwright/chromium-1"]}}}|could replace a program
 LIST
 
 # check: PATH に入る場所への書き込みを断る。
 printf '%s\n' '{"sandbox":{"filesystem":{"allowWrite":["~/.cargo"]}}}' > "$PROFILE_DRAFT"
 output=$(PATH="$PATH:$PROFILE_HOME/.cargo/bin" profile_run check "$PROFILE_DRAFT")
 assert_eq "PATH: 終了コード 1" 1 "$?"
-assert_contains "PATH: 理由を示す" "$output" "PATH のディレクトリか、それを含む場所"
+assert_contains "PATH: 理由を示す" "$output" "is a PATH directory or contains one"
 
 # check: 名前。
 for name in node Rust; do
@@ -126,7 +126,7 @@ printf '%s\n' '{"v":1,"profiles":["node","macos"],"values":[],"containers":[]}' 
 output=$(profile_run save "$PROFILE_DRAFT" --apply --expect "$expect")
 assert_eq "save: 終了コード 0" 0 "$?"
 assert_eq "save: 同じ内容を保存する" "$(cat "$PROFILE_DRAFT")" "$(cat "$PROFILE_SAVED")"
-assert_contains "save: 導入済みのプロファイルと合わせた導入のコマンドを示す" "$output" "sh install.sh --dry-run --profile node,rust "
+assert_contains "save: 導入済みのプロファイルと合わせた導入のコマンドを示す" "$output" "  sh install.sh --dry-run --profile node,rust"
 
 # save: 修正では、前の内容のバックアップを残す。
 before=$(cat "$PROFILE_SAVED")
@@ -141,6 +141,11 @@ output=$(profile_run save "$PROFILE_DRAFT" --apply --expect "$expect" --yes)
 assert_eq "save の修正: 終了コード 0" 0 "$?"
 assert_eq "save の修正: 新しい内容にする" "$(cat "$PROFILE_DRAFT")" "$(cat "$PROFILE_SAVED")"
 assert_eq "save の修正: バックアップに前の内容を残す" "$before" "$(cat "$(profile_field "$output" backup)")"
+
+# --home に相対パスを渡しても、作業ディレクトリを基準に同じ場所を使う。
+PROFILE_ROOT=$(pwd -P)
+output=$(cd "$PROFILE_HOME/.." && "$TEST_SHELL" "$PROFILE_ROOT/$PROFILE_SCRIPT" show rust --home "${PROFILE_HOME##*/}")
+assert_eq "--home: 相対パスでも同じ場所を読む" "$(cat "$PROFILE_SAVED")" "$output"
 
 # save: 断る値があれば保存しない。
 printf '%s\n' '{"sandbox":{"filesystem":{"allowRead":["~/.ssh"]}}}' > "$PROFILE_DRAFT"
@@ -171,7 +176,7 @@ output=$(profile_run candidates)
 assert_eq "candidates: 個別に追加した許可だけを示す" \
     '{"permissions":{"allow":["Bash(terraform plan *)"]},"sandbox":{"excludedCommands":["terraform plan *"],"network":{"allowedDomains":["static.crates.io"]}}}' \
     "$(printf '%s\n' "$output" | sed '$d' | jq -S -c .)"
-assert_contains "candidates: 置けない種類の件数を示す" "$(profile_field "$output" skipped)" "2 件"
+assert_contains "candidates: 置けない種類の件数を示す" "$(profile_field "$output" skipped)" "2 ("
 assert_eq "candidates: 設定を変えない" "$(cat "$PROFILE_WORK/settings.json")" "$(cat "$PROFILE_HOME/.claude/settings.json")"
 profile_home_reset 4
 profile_run candidates >/dev/null 2>&1
