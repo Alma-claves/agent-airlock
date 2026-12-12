@@ -1,7 +1,7 @@
 # 許可フロー
 
 - 対象: Claude Code のセッションのコマンドがサンドボックスで失敗し、設定に値を追加するかを判断する利用者
-- 定めること: 失敗の原因の特定、追加してよいかの判定基準、追加の範囲と手順、サンドボックスの仕組み、MCP サーバーの導入と許可の手順
+- 定めること: 失敗の原因の特定、追加してよいかの判定基準、追加の範囲と手順、サンドボックスの仕組み、MCP サーバーの導入と許可の手順、プロファイルの作成と修正の手順
 - 関連: 今の制限と許可は[サンドボックスのルール](sandbox-rules.md)に、Claude のコマンドの書き方は [Claude のルール](../rules/sandbox.md)に定める
 
 ## 1. 流れ
@@ -327,3 +327,50 @@ MCP は、サーバーが渡す説明文を信じてツールを選ぶ仕組み�
 このため、注釈は Claude にも CLI にも渡らない。注釈（`readOnlyHint` など）はサーバーが `tools/list` に書く申告であり、公式の文書は、権限の判定に注釈を使うとは書いていない。
 
 認証では、`--header "Authorization: Bearer <トークン>"` の形で渡したトークンは、設定（`~/.claude.json` か `.mcp.json`）に平文で書かれる。OAuth のトークンとクライアントの秘密は、設定の外（macOS のキーチェーンか認証情報のファイル）に保存される。標準の設定は、`~/.claude.json` をサンドボックスと `Read` の両方で読めないようにしている。
+
+## 8. プロファイルの作成と修正
+
+同じ言語やツールのための許可が複数あるときは、1 つずつ足す代わりに、プロファイルにまとめる。スキル `airlock-profile` を使うと、Claude が材料を集めて案を作り、検査までを行う。保存と導入は、利用者が自分のターミナルで行う。
+
+### 8.1 対象
+
+| 対象 | 場所 | 使うとき |
+|---|---|---|
+| 自作のプロファイル | `~/.claude/agent-airlock/profiles/<名前>.json` | 自分のマシンで使う。組織内の接続先など、公開しない値を含められる |
+| 同梱のプロファイル | このリポジトリの `config/profiles/<名前>.json` | 誰でも同じ値で使えるものを、このツールに加える |
+
+自作のプロファイルには、同梱のプロファイルと同じ名前を使えない。更新で同梱のものに同じ名前が増えたときは、`install.sh` が何も変えずに終了するため、自作のファイルの名前を変える。
+
+### 8.2 検査の条件
+
+`profile.sh check` が確かめる。`install.sh` も、自作のプロファイルを重ねる前に同じ検査を行う。
+
+| 条件 | 外れたとき |
+|---|---|
+| 置ける項目は、`sandbox.excludedCommands`、`sandbox.filesystem.allowRead`・`allowWrite`、`sandbox.network.allowedDomains`・`allowMachLookup`・`allowLocalBinding`（`true` だけ）、`permissions.allow`・`deny`（`Bash(...)` だけ）である | 断る |
+| どの値も、3 章の判定で `refuse` にならない | 断る。`confirm` の値は、保存のときに `--yes` が要る |
+| 書き込みの場所が、サンドボックスの外で動くプログラムやその設定を置き換えられる場所でない（`~/.gradle`、`~/.m2`、npm の `_npx`、corepack の置き場所、Playwright のブラウザーの置き場所、pnpm のホーム、`PATH` のディレクトリ） | 断る |
+| `excludedCommands` のどのコマンドにも、`permissions.allow` か `deny` の規則がある。`permissions.allow` は、`excludedCommands` のコマンドの操作だけである | 断る |
+| `git` の禁止には、`git * <操作>` の形も並ぶ | 断る |
+| 同梱のプロファイル（`--bundled`）は、接続先にワイルドカードを使わず、パスを `~/` で始める | 断る |
+
+### 8.3 自作のプロファイルの手順
+
+```bash
+P=~/.claude/skills/airlock-profile/scripts/profile.sh
+sh "$P" candidates                               # 個別に追加した許可を、プロファイルの形で見る
+sh "$P" show rust                                # 直すときに、今の中身を見る
+sh "$P" check rust.json                          # 案を検査する
+sh "$P" save rust.json                           # 差分と検査値を確かめる（書き込まない）
+sh "$P" save rust.json --apply --expect 検査値   # 保存する
+```
+
+保存しただけでは、設定は変わらない。このリポジトリで `sh install.sh --dry-run --profile <使うプロファイルをすべて並べる>` を実行して差分を確かめ、`--dry-run` を外して導入する。並べなかったプロファイルの値は、設定から除かれる。
+
+個別に追加した許可をまとめたときは、その値は利用者の値のまま残る。導入の前から設定にある値を、台帳に載せないためである。プロファイルを外しても解除しても消えないため、不要になったら設定ファイルから手で消す。
+
+プロファイルをやめるときは、`--profile` から外して導入し直し、自作のファイルを消す。解除（`--uninstall`）では、自作のファイルは残る。
+
+### 8.4 同梱のプロファイルの手順
+
+`config/profiles/<名前>.json` を編集し、`sh skills/airlock-profile/scripts/profile.sh check config/profiles/<名前>.json --bundled` で検査する。`settings:` の行の値を[サンドボックスのルール](sandbox-rules.md)の 3.2 の表に写し、README の表も直す。新しく作ったときは、`tests/test_config.sh` の `REQUIRED_PROFILES`、`profile.sh` の `BUNDLED_NAMES`、スキルの同梱の名前にも加える。最後にテストを実行する。
