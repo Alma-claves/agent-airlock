@@ -7,7 +7,8 @@
 #   sh install.sh --list-profiles
 #
 # オプション:
-#   --profile NAME   config/profiles の追加分を選ぶ。繰り返しても、「,」で区切ってもよい
+#   --profile NAME   追加分を選ぶ。繰り返しても、「,」で区切ってもよい。同梱のもの（config/profiles）と、
+#                    自作のもの（~/.claude/agent-airlock/profiles。スキル airlock-profile で作る）を選べる
 #   --uninstall      このツールが加えた値だけを設定から除き、スキルとルールを消す
 #   --adopt          台帳のない以前の導入を取り込む。取り込む値は --dry-run で確かめる
 #   --dry-run        変更の内容を表示し、何も書き込まない
@@ -61,6 +62,37 @@ list_profiles() {
         name=${file##*/}
         printf '%s\n' "${name%.json}"
     done
+    for file in "$USER_PROFILES_DIR"/*.json; do
+        [ -f "$file" ] || continue
+        name=${file##*/}
+        printf '%s\n' "${name%.json}（自作）"
+    done
+}
+
+# 名前からプロファイルのファイルのパスを出す。同梱と自作の両方にある名前と、どちらにもない名前では止める。
+profile_path() {
+    if [ -f "$PROFILES_DIR/$1.json" ]; then
+        [ ! -e "$USER_PROFILES_DIR/$1.json" ] || usage_error "同じ名前のプロファイルが同梱と自作の両方にある: $1（$USER_PROFILES_DIR/$1.json の名前を変える）"
+        printf '%s' "$PROFILES_DIR/$1.json"
+    elif [ -f "$USER_PROFILES_DIR/$1.json" ]; then
+        printf '%s' "$USER_PROFILES_DIR/$1.json"
+    else
+        usage_error "プロファイルが見つからない: $1（--list-profiles で確認する）"
+    fi
+}
+
+# 選んだプロファイルがあることを確かめ、自作のものは、重ねる前に中身を検査する。
+check_profiles() {
+    for name in $PROFILES; do
+        path=$(profile_path "$name") || exit 2
+        [ "$path" = "$USER_PROFILES_DIR/$name.json" ] || continue
+        if ! report=$("${SA_SHELL:-/bin/sh}" "$ROOT_DIR/skills/airlock-profile/scripts/profile.sh" check "$path" --home "$HOME_DIR" 2>&1); then
+            printf '%s\n' "$report" >&2
+            sa_die "自作のプロファイル $name に、導入できない値があります。何も変更していません"
+        fi
+        sa_out own_profile "$path"
+        printf '%s\n' "$report" | sed -n '/^confirm: /p'
+    done
 }
 
 add_profiles() {
@@ -72,7 +104,6 @@ add_profiles() {
         case "$name" in
             "" | *[!a-z0-9-]*) usage_error "プロファイルの名前が正しくない: $name" ;;
         esac
-        [ -f "$PROFILES_DIR/$name.json" ] || usage_error "プロファイルが見つからない: ${name}（--list-profiles で確認する）"
         PROFILES="$PROFILES $name"
     done
 }
@@ -92,7 +123,7 @@ parse_options() {
             --dry-run) DRY_RUN=1; shift ;;
             --uninstall) UNINSTALL=1; shift ;;
             --adopt) ADOPT=1; shift ;;
-            --list-profiles) list_profiles; exit 0 ;;
+            --list-profiles) LIST_PROFILES=1; shift ;;
             *) usage_error "不明な引数: $1" ;;
         esac
     done
@@ -113,7 +144,8 @@ build_desired() {
     fi
     set -- "$ROOT_DIR/config/base.json"
     for name in $PROFILES; do
-        set -- "$@" "$PROFILES_DIR/$name.json"
+        path=$(profile_path "$name") || exit 2
+        set -- "$@" "$path"
     done
     jq -s --arg os "$OS_NAME" "$MERGE_DEFS"'
       reduce .[] as $item ({}; deep(.; $item))
@@ -133,7 +165,8 @@ read_current() {
 }
 
 has_marker() {
-    [ -f "$SKILL_DESTINATION/$MANAGED_MARKER" ] || [ -f "$ONBOARD_DESTINATION/$MANAGED_MARKER" ] || [ -f "$RULE_DESTINATION/$MANAGED_MARKER" ]
+    [ -f "$SKILL_DESTINATION/$MANAGED_MARKER" ] || [ -f "$ONBOARD_DESTINATION/$MANAGED_MARKER" ] \
+        || [ -f "$PROFILE_DESTINATION/$MANAGED_MARKER" ] || [ -f "$RULE_DESTINATION/$MANAGED_MARKER" ]
 }
 
 # 台帳を読む。台帳がなく、以前の版の導入が見つかったときは、--adopt があるときだけ取り込む。
@@ -289,10 +322,12 @@ show_diff() {
 }
 
 run_install() {
+    check_profiles
     build_desired
     read_current
     check_destination "$SKILL_DESTINATION"
     check_destination "$ONBOARD_DESTINATION"
+    check_destination "$PROFILE_DESTINATION"
     check_destination "$RULE_DESTINATION"
     read_manifest
     prune_settings
@@ -311,6 +346,7 @@ run_install() {
         show_diff "$MERGED"
         sa_out would_install "$SKILL_DESTINATION"
         sa_out would_install "$ONBOARD_DESTINATION"
+        sa_out would_install "$PROFILE_DESTINATION"
         sa_out would_install "$RULE_DESTINATION"
         sa_out written "no (dry run)"
         return 0
@@ -320,6 +356,7 @@ run_install() {
     # スクリプトのないフックが設定に残る。
     install_directory "$ROOT_DIR/skills/sandbox-allow" "$SKILL_DESTINATION"
     install_directory "$ROOT_DIR/skills/mcp-onboard" "$ONBOARD_DESTINATION"
+    install_directory "$ROOT_DIR/skills/airlock-profile" "$PROFILE_DESTINATION"
     install_directory "$ROOT_DIR/rules" "$RULE_DESTINATION"
     SETTINGS_WRITTEN=no
     if [ "$CHANGED" = yes ]; then
@@ -340,11 +377,14 @@ run_uninstall() {
 
     if cmp -s "$CURRENT" "$CLEAN"; then CHANGED=no; else CHANGED=yes; fi
     sa_out settings_changed "$CHANGED"
+    # 自作のプロファイルは利用者が作ったものなので、消さずに場所を知らせる。
+    [ ! -d "$USER_PROFILES_DIR" ] || sa_out kept "$USER_PROFILES_DIR"
     if [ "$DRY_RUN" -eq 1 ]; then
         show_diff "$CLEAN"
         [ "$MANIFEST_EXISTED" = yes ] && sa_out would_delete "$MANIFEST"
         sa_out would_delete "$SKILL_DESTINATION"
         sa_out would_delete "$ONBOARD_DESTINATION"
+        sa_out would_delete "$PROFILE_DESTINATION"
         sa_out would_delete "$RULE_DESTINATION"
         sa_out written "no (dry run)"
         return 0
@@ -361,6 +401,7 @@ run_uninstall() {
     fi
     remove_directory "$SKILL_DESTINATION"
     remove_directory "$ONBOARD_DESTINATION"
+    remove_directory "$PROFILE_DESTINATION"
     remove_directory "$RULE_DESTINATION"
     printf '%s\n' "解除しました。Claude Code を開き直してください。"
 }
@@ -372,7 +413,13 @@ main() {
     DRY_RUN=0
     UNINSTALL=0
     ADOPT=0
+    LIST_PROFILES=0
     parse_options "$@"
+    USER_PROFILES_DIR="$HOME_DIR/.claude/agent-airlock/profiles"
+    if [ "$LIST_PROFILES" -eq 1 ]; then
+        list_profiles
+        exit 0
+    fi
     require_jq
     # HOME が空だと、導入先が /.claude になる。
     { [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; } || sa_die "HOME が空か、ディレクトリではありません"
@@ -382,6 +429,7 @@ main() {
     MANIFEST="$HOME_DIR/.claude/agent-airlock.manifest.json"
     SKILL_DESTINATION="$HOME_DIR/.claude/skills/sandbox-allow"
     ONBOARD_DESTINATION="$HOME_DIR/.claude/skills/mcp-onboard"
+    PROFILE_DESTINATION="$HOME_DIR/.claude/skills/airlock-profile"
     RULE_DESTINATION="$HOME_DIR/.claude/rules/agent-airlock"
     WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/agent-airlock.XXXXXX") || sa_die "一時ディレクトリを作れません"
     trap 'rm -rf "$WORK_DIR"' EXIT

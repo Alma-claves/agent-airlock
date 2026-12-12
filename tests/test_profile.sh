@@ -186,6 +186,58 @@ done
 assert_empty "profile.sh: 変数の直後に ASCII 以外の文字を置かない" \
     "$(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~]' "$PROFILE_SCRIPT" | LC_ALL=C grep -vE '^[0-9]+:[[:space:]]*#')"
 
+# install.sh: 自作のプロファイルを重ね、外すと除く。
+profile_install() {
+    "$TEST_SHELL" install.sh --home "$PROFILE_HOME" --os Linux "$@"
+}
+profile_home_reset 5
+mkdir -p "$PROFILE_HOME/.claude/agent-airlock/profiles"
+printf '%s\n' "$PROFILE_RUST" > "$PROFILE_SAVED"
+assert_contains "install: 一覧に自作のプロファイルを示す" "$("$TEST_SHELL" install.sh --list-profiles --home "$PROFILE_HOME")" "rust（自作）"
+output=$(profile_install --profile node,rust)
+assert_eq "install: 自作のプロファイルで成功する" 0 "$?"
+assert_eq "install: 自作のプロファイルの場所を示す" "$PROFILE_SAVED" "$(profile_field "$output" own_profile)"
+domains=$(jq -c .sandbox.network.allowedDomains "$PROFILE_HOME/.claude/settings.json")
+assert_contains "install: 自作の値を加える" "$domains" "static.crates.io"
+assert_contains "install: 同梱の値も加える" "$domains" "registry.npmjs.org"
+assert_eq "install: 台帳に名前を記録する" '["node","rust"]' "$(jq -c .profiles "$PROFILE_HOME/.claude/agent-airlock.manifest.json")"
+if [ -f "$PROFILE_HOME/.claude/skills/airlock-profile/SKILL.md" ] && [ -f "$PROFILE_HOME/.claude/skills/airlock-profile/.agent-airlock-managed" ]; then
+    pass
+else
+    fail "install: スキル airlock-profile と目印を置く"
+fi
+"$TEST_SHELL" "$PROFILE_HOME/.claude/skills/airlock-profile/scripts/profile.sh" check "$PROFILE_SAVED" --home "$PROFILE_HOME" >/dev/null
+assert_eq "install: 導入先のスクリプトが動く" 0 "$?"
+profile_install --profile node >/dev/null
+assert_not_contains "install: 外した自作の値を除く" "$(jq -c .sandbox.network.allowedDomains "$PROFILE_HOME/.claude/settings.json")" "static.crates.io"
+
+# install.sh: 断る値がある自作のプロファイルと、同梱と同じ名前では、何も変えない。
+before=$(cat "$PROFILE_HOME/.claude/settings.json")
+printf '%s\n' '{"sandbox":{"filesystem":{"allowRead":["~/.ssh"]}}}' > "$PROFILE_SAVED"
+output=$(profile_install --profile rust 2>&1)
+assert_eq "install: 断る値があれば終了コード 1" 1 "$?"
+assert_contains "install: 断った値を示す" "$output" "refuse: read ~/.ssh"
+assert_eq "install: 断る値があれば設定を変えない" "$before" "$(cat "$PROFILE_HOME/.claude/settings.json")"
+printf '%s\n' "$PROFILE_RUST" > "$PROFILE_HOME/.claude/agent-airlock/profiles/node.json"
+output=$(profile_install --profile node 2>&1)
+assert_eq "install: 同梱と同じ名前は終了コード 2" 2 "$?"
+assert_contains "install: 同じ名前を示す" "$output" "同梱と自作の両方にある: node"
+rm "$PROFILE_HOME/.claude/agent-airlock/profiles/node.json"
+
+# 解除: スキルを除き、自作のプロファイルは残す。
+output=$(profile_install --uninstall)
+assert_eq "解除: 自作のプロファイルの場所を示す" "$PROFILE_HOME/.claude/agent-airlock/profiles" "$(profile_field "$output" kept)"
+if [ -f "$PROFILE_SAVED" ]; then pass; else fail "解除: 自作のプロファイルを残す"; fi
+if [ -e "$PROFILE_HOME/.claude/skills/airlock-profile" ]; then fail "解除: スキル airlock-profile を除く"; else pass; fi
+
+# このツールが置いていない airlock-profile は置き換えない。
+profile_home_reset 6
+mkdir -p "$PROFILE_HOME/.claude/skills/airlock-profile"
+printf 'mine\n' > "$PROFILE_HOME/.claude/skills/airlock-profile/SKILL.md"
+profile_install >/dev/null 2>&1
+assert_eq "衝突（airlock-profile）: 終了コード 1" 1 "$?"
+assert_eq "衝突（airlock-profile）: 既存のファイルを変更しない" mine "$(cat "$PROFILE_HOME/.claude/skills/airlock-profile/SKILL.md")"
+
 # スキルの文書。
 PROFILE_SKILL=$(cat skills/airlock-profile/SKILL.md 2>/dev/null)
 assert_eq "SKILL.md（airlock-profile）: name" "name: airlock-profile" "$(sed -n '2p' skills/airlock-profile/SKILL.md 2>/dev/null)"
