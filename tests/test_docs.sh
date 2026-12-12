@@ -68,7 +68,7 @@ LIST
 
     assert_empty "$doc: 未確定の事項がない" "$(grep -nE '未確定|TBD|TODO' "$doc")"
 }
-check_rules_doc docs/sandbox-rules.md "、"
+check_rules_doc docs/sandbox-rules.md ", "
 check_rules_doc docs/ja/sandbox-rules.md "、"
 
 # mcpserver は、判定の理由を読む前に貼れる --yes 付きの例を置かない（先に check で理由を読む。許可フローの 7.3）。

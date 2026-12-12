@@ -144,7 +144,7 @@ SUMMARY_FILTER='
     count("deny"; .permissions.deny),
     count("allowMachLookup"; .sandbox.network.allowMachLookup),
     (if .sandbox.network.allowLocalBinding == true then "`allowLocalBinding` true" else empty end)
-  ] | join("、")'
+  ] | join(", ")'
 
 # 第 1 引数の名前を検査し、使えなければ理由を出して偽を返す。
 check_name() {

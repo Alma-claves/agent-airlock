@@ -1,117 +1,117 @@
-# サンドボックスのルール
+# Sandbox rules
 
-- 作成日: 2026-11-08
-- 対象: このツールを適用したマシンで動かす Claude Code のすべてのセッション
-- 定義の対象: ユーザー設定 `~/.claude/settings.json` の `sandbox`・`permissions`・`hooks`・`enableAllProjectMcpServers` のうち、次の 1 章の表に挙げる項目
-- 位置づけ: このツールにおける、サンドボックスと権限の制限と許可の基準。設定ファイルと本書が異なるときは、差分を確認し、どちらかを修正して一致させる
-- 今適用されている設定の確認: セッションの中で `/sandbox` を開き、Config のタブを見る
-- 更新: 制限や許可を変更するときは、設定ファイルと本書を一緒に更新する。設定ファイルは、利用者が Claude Code の外で変更する
+- Created: 2026-11-08
+- Applies to: every Claude Code session on a machine where this tool is installed
+- Defines: the items of `sandbox`, `permissions`, `hooks`, and `enableAllProjectMcpServers` in the user settings `~/.claude/settings.json` that are listed in the table of section 1 below
+- Position: the standard for what this tool restricts and allows in the sandbox and the permissions. When the settings file and this document differ, check the difference and correct one of them so that they match
+- To see the settings in effect: open `/sandbox` in a session and look at the Config tab
+- Updates: when a restriction or an allowance changes, update the settings file and this document together. The user changes the settings file outside Claude Code
 
-## 1. 適用範囲
+## 1. Scope
 
-### 1.1 本書が定めるもの
+### 1.1 What this document defines
 
-| # | 分類 | 定めること | 設定項目 |
+| # | Category | What it defines | Settings |
 |---|---|---|---|
-| 1 | サンドボックス全体 | 有効にするか、使えないときとコマンドがサンドボックスで失敗したときの動作 | `sandbox.enabled`・`sandbox.failIfUnavailable`・`sandbox.allowUnsandboxedCommands` |
-| 2 | サンドボックスのファイル | コマンドが読み書きできる場所と、読めない認証情報 | `sandbox.filesystem.allowRead`・`sandbox.filesystem.allowWrite`・`sandbox.filesystem.denyWrite`・`sandbox.credentials.files`・`sandbox.credentials.envVars` |
-| 3 | サンドボックスの通信 | コマンドが接続できる先 | `sandbox.network.allowedDomains`・`sandbox.network.strictAllowlist`・`sandbox.network.allowLocalBinding`・`sandbox.network.allowMachLookup` |
-| 4 | サンドボックスの外で動くコマンド | サンドボックスの外で動かすコマンド | `sandbox.excludedCommands` |
-| 5 | Claude のファイル操作ツール | Read・Edit・Write が扱える範囲 | `permissions.blockReadsOutsideWorkingDirectories`・`permissions.blockWritesOutsideWorkingDirectories`・`permissions.additionalDirectories` |
-| 6 | 操作の許可と禁止 | Claude が承認なしで実行できる操作と、実行できない操作 | `permissions.allow`・`permissions.deny` |
-| 7 | 失敗したときの表示 | Bash がサンドボックスで失敗したときに実行するフック | `hooks.PostToolUseFailure` |
-| 8 | 承認プロンプトの扱い | auto mode で Bash の承認プロンプトを許可か拒否に置き換えるフック | `hooks.PermissionRequest` |
-| 9 | MCP のツール | 利用者が許可していない MCP のツールの呼び出しを拒否するフック | `hooks.PreToolUse` |
-| 10 | プロジェクトの MCP サーバー | プロジェクトの `.mcp.json` のサーバーを一括で承認するか | `enableAllProjectMcpServers` |
+| 1 | The sandbox as a whole | Whether it is enabled, and what happens when it is unavailable or a command fails in it | `sandbox.enabled`, `sandbox.failIfUnavailable`, `sandbox.allowUnsandboxedCommands` |
+| 2 | Files in the sandbox | Where commands can read and write, and which credentials they cannot read | `sandbox.filesystem.allowRead`, `sandbox.filesystem.allowWrite`, `sandbox.filesystem.denyWrite`, `sandbox.credentials.files`, `sandbox.credentials.envVars` |
+| 3 | Network in the sandbox | Which hosts commands can reach | `sandbox.network.allowedDomains`, `sandbox.network.strictAllowlist`, `sandbox.network.allowLocalBinding`, `sandbox.network.allowMachLookup` |
+| 4 | Commands that run outside the sandbox | Which commands run outside the sandbox | `sandbox.excludedCommands` |
+| 5 | The file tools of Claude | What Read, Edit, and Write can handle | `permissions.blockReadsOutsideWorkingDirectories`, `permissions.blockWritesOutsideWorkingDirectories`, `permissions.additionalDirectories` |
+| 6 | Allowed and denied operations | What Claude can run without approval, and what it cannot run | `permissions.allow`, `permissions.deny` |
+| 7 | What is shown on failure | The hook that runs when Bash fails in the sandbox | `hooks.PostToolUseFailure` |
+| 8 | Approval prompts | The hook that turns Bash approval prompts into allow or deny in auto mode | `hooks.PermissionRequest` |
+| 9 | MCP tools | The hook that blocks calls to MCP tools the user has not allowed | `hooks.PreToolUse` |
+| 10 | MCP servers of a project | Whether to approve all the servers in the `.mcp.json` of a project at once | `enableAllProjectMcpServers` |
 
-### 1.2 本書が定めないもの
+### 1.2 What this document does not define
 
-| 対象 | 記載先 | 理由 |
+| Subject | Where it is written | Reason |
 |---|---|---|
-| 設定に値を追加する手順と、追加してよいかの判定基準 | [許可フロー](allowance-flow.md) | 本書は結果としての制限と許可を定める。手順は、設定に値を追加するときにだけ参照する |
-| サンドボックスの仕組みの説明 | [許可フロー](allowance-flow.md) | 本書の規則は、仕組みを知らなくても適用できる |
-| Claude のコマンドの書き方 | [Claude のルール](../rules/sandbox.md) | すべてのセッションに読み込まれるルールであり、セッションの振る舞いを定める |
-| サンドボックスと権限に関係しない設定（`worktree.baseRef`、ターミナルの設定など） | 各ツールの資料 | 本書の目的である制限と許可に影響しない |
+| The steps for adding a value to the settings, and the criteria for whether it may be added | [Allowance flow](allowance-flow.md) | This document defines the resulting restrictions and allowances. The steps are needed only when adding a value to the settings |
+| How the sandbox works | [Allowance flow](allowance-flow.md) | The rules in this document can be applied without knowing how it works |
+| How Claude writes commands | [Rules for Claude](../rules/sandbox.md) | These rules are loaded into every session and define how the session behaves |
+| Settings unrelated to the sandbox and the permissions (`worktree.baseRef`, terminal settings, and so on) | The documentation of each tool | They do not affect the restrictions and allowances, which are the purpose of this document |
 
-## 2. 原則
+## 2. Principles
 
-### 2.1 守る対象
+### 2.1 What to protect
 
-| # | 守る対象 | 防ぐこと |
+| # | What to protect | What to prevent |
 |---|---|---|
-| 1 | 作業ディレクトリの外のファイルと認証情報 | 作業に関係のないファイルの変更と、認証情報の読み取り |
-| 2 | 許可していない外部への通信 | 意図しない送信先へのデータの持ち出しと、意図しない取得元からのダウンロード |
-| 3 | 取り消せない操作と公開する操作 | 利用者が確認していない削除、履歴の書き換え、公開 |
-| 4 | 同時に動くほかのセッション | あるセッションの操作による、ほかのセッションの作業や設定への干渉 |
+| 1 | Files outside the working directory, and credentials | Changes to files unrelated to the work, and reading credentials |
+| 2 | Communication with outside hosts that are not allowed | Exfiltration of data to unintended destinations, and downloads from unintended sources |
+| 3 | Operations that cannot be undone and operations that publish | Deletion, rewriting of history, and publication that the user has not checked |
+| 4 | Other sessions running at the same time | Operations of one session interfering with the work or settings of another |
 
-### 2.2 判断の原則
+### 2.2 Principles for decisions
 
-設定を決めるときや、設定に値を追加するかを判断するときは、次の原則に従う。
+Follow these principles when deciding a setting or whether to add a value to the settings.
 
-| # | 原則 | 理由 |
+| # | Principle | Reason |
 |---|---|---|
-| 5 | コマンドは、サンドボックスの中で実行する。サンドボックスの外で実行するのは、サンドボックスの中では動かないツールに限る | 境界を OS のサンドボックスで強制するため、モデルの判断やコマンド名によらず制限が保たれる |
-| 6 | サンドボックスを使えないときは、Claude Code を起動しない | サンドボックスなしで動いていることに、利用者が気づかない状態を防ぐ |
-| 7 | 操作は「承認なしで実行できる」か「実行できない」のどちらかにし、承認を挟む設定は置かない | サンドボックスの中の操作は OS のサンドボックスが範囲を制限するため、確認を要しない。範囲を制限できない操作は、利用者が内容を確認して実行する |
-| 8 | 取り消せない操作と公開する操作は Claude に実行させず、利用者が `!` で実行する。外の状態を変える MCP のツールの操作は、`!` では代わりに実行できないため、利用者がそのサービスの画面で行う | 実行の判断を利用者に残す。`!` で実行したコマンドには権限のルールが適用されない。`!` が実行するのは Bash のコマンドであり、MCP のツールは呼べない |
-| 9 | サンドボックスの外で動くコマンドは、操作ごとに `permissions.allow` か `permissions.deny` で扱いを定める | サンドボックスの外で動くコマンドには、ファイルと通信の制限がかからない |
-| 10 | `permissions.deny` の `git` の規則には、`git * <操作>` の形も並べる | `git -C <パス> <操作>` のように前に引数を挟んだ形は、`Bash(git <操作> *)` に一致しない |
-| 11 | 認証情報は、サンドボックスと Claude のファイル操作ツールの両方で拒否する | Read などのファイル操作ツールは、サンドボックスの対象外である |
-| 12 | 接続先は、完全なホスト名で列挙する。例外として、利用者が `*.` で始まる接続先を追加するときは、`--yes` の指定を必須とする | ワイルドカードは、意図していない送信先を含む。サブドメインが変わる接続先では、利用者が範囲を理解したうえで指定できるようにする |
-| 13 | 許可は、最も狭い範囲から選ぶ。範囲は、そのコマンド 1 回、そのセッション、恒久の順に広げる | 使わなくなった許可が残ることを防ぐ |
-| 14 | Claude に自分の権限を変更させない。設定ファイルは、利用者が Claude Code の外で変更する | セッションが自分の権限を広げることを防ぐ |
-| 15 | 使う言語やプロジェクトによらず同じ値で使え、保護か動作に必要な値を標準とする。それ以外はプロファイルか、利用者の個別の追加とする | 標準を小さく保ち、利用者が必要なものだけを追加できるようにする |
-| 16 | MCP のツールは、外の状態を変えるものを `permissions.deny` に、読み取りだけのものを `permissions.allow` に、ツールの完全な名前（`mcp__<サーバー>__<ツール>`）で 1 つずつ挙げる。サーバー単位の `mcp__<サーバー>__*` は allow に置かない。deny にも置かない | MCP のツールは OS のサンドボックスの外で動き、どちらにも挙げないツールは、auto mode では分類器の判定で承認プロンプトなしに動く。allow のサーバー単位の規則は、サーバーがあとで足した書き込みのツールも通す。deny は allow より先に評価されるため、サーバー単位の deny は allow に挙げた読み取りのツールも拒否する |
+| 5 | Run commands inside the sandbox. Run outside the sandbox only the tools that do not work inside it | The OS sandbox enforces the boundary, so the limit holds regardless of the decision of the model or the name of the command |
+| 6 | Do not start Claude Code when the sandbox is unavailable | This prevents a state where the user does not notice that there is no sandbox |
+| 7 | Make each operation either "can run without approval" or "cannot run". Do not use settings that ask for approval | The OS sandbox limits what operations inside it can reach, so they need no confirmation. For an operation that cannot be limited, the user checks the content and runs it |
+| 8 | Do not let Claude run operations that cannot be undone or that publish. The user runs them with `!`. MCP tool operations that change external state cannot be run with `!` instead, so the user does them in the interface of the service | The decision to run stays with the user. Permission rules do not apply to commands run with `!`. `!` runs Bash commands and cannot call MCP tools |
+| 9 | For a command that runs outside the sandbox, define how each operation is handled with `permissions.allow` or `permissions.deny` | No file or network limits apply to a command that runs outside the sandbox |
+| 10 | For each `git` rule in `permissions.deny`, also list the form `git * <operation>` | A form with arguments in front, such as `git -C <path> <operation>`, does not match `Bash(git <operation> *)` |
+| 11 | Deny credentials in both the sandbox and the file tools of Claude | The sandbox does not cover file tools such as Read |
+| 12 | List hosts by their full names. As an exception, the user can add a host that starts with `*.`, and `--yes` is then required | A wildcard includes unintended destinations. For a service whose subdomain changes, the user can specify one after understanding the range |
+| 13 | Choose the narrowest scope for an allowance. Widen it in this order: that one command, that session, permanent | This prevents allowances that are no longer used from remaining |
+| 14 | Do not let Claude change its own permissions. The user changes the settings file outside Claude Code | This prevents a session from widening its own permissions |
+| 15 | Put a value in the base settings when the same value works for every language and project and it is needed for protection or operation. Put other values in a profile, or let the user add them one by one | This keeps the base settings small and lets the user add only what is needed |
+| 16 | List each MCP tool by its full name (`mcp__<server>__<tool>`): tools that change external state in `permissions.deny`, and read-only tools in `permissions.allow`. Do not put the whole-server form `mcp__<server>__*` in allow. Do not put it in deny either | MCP tools run outside the OS sandbox, and in auto mode a tool listed in neither runs without an approval prompt when the classifier accepts it. A whole-server rule in allow also lets through write tools that the server adds later. Because deny is evaluated before allow, a whole-server deny also denies the read tools listed in allow |
 
-## 3. 一覧
+## 3. List
 
-値は `config/` のファイルを正とする。
+The files in `config/` are the source of truth for the values.
 
-### 3.1 標準（`config/base.json`）
+### 3.1 Base settings (`config/base.json`)
 
-| # | 分類 | 設定項目 | 値 | 件数 | 理由 | 注意点 |
+| # | Category | Setting | Value | Count | Reason | Notes |
 |---|---|---|---|---|---|---|
-| 1 | サンドボックス全体 | `sandbox.enabled` | `true` | 1 | コマンドを、OS のサンドボックスが強制する境界の中で実行する | なし |
-| 2 | サンドボックス全体 | `sandbox.failIfUnavailable` | `true` | 1 | サンドボックスなしで動いていることに、利用者が気づかない状態を防ぐ | サンドボックスを起動できない環境では、Claude Code も起動しない |
-| 3 | サンドボックス全体 | `sandbox.allowUnsandboxedCommands` | `false` | 1 | サンドボックスで失敗したコマンドを、制限のない状態で再実行させない | なし |
-| 4 | サンドボックスのファイル | `sandbox.filesystem.denyWrite` | `~/.claude/skills` | 1 | 14 が承認プロンプトなしで許可するスキルのスクリプトを、サンドボックスの中のコマンドから書き換えさせない。書き込める場所の中のパスへの書き込みも拒否される | 14 の許可の条件の 1 つである。この規則と、12 の `Edit(~/.claude/skills/**)` の両方がユーザー設定か管理設定にないと、auto mode でスキルのスクリプトは拒否される（アーキテクチャの 4.5 と制約 82） |
-| 5 | 認証情報 | `sandbox.credentials.files` | 主要な CLI の認証情報のファイルとフォルダ、git の認証情報、Claude Code の認証情報と MCP サーバーの定義（`~/.claude.json`。`--header` で渡したトークンが平文で入る）（`mode` は `deny`） | 19 | Claude Code が既定で隠すのは、SSH、AWS、Google Cloud、Azure、Okta、Vault、Terraform、GnuPG と、Claude Code のサインインの情報だけである（`sandbox.credentials.preset`。v2.1.341 以降）。npm、`gh`、HTTPS の git、Docker、Kubernetes などの認証情報は隠さない。既定が隠すものも、以前の版と、設定で既定を外した場合のために列挙する | 認証が要るパッケージの取得は、サンドボックスの中では失敗する。12 の `Read(...)` の規則も、Claude Code がサンドボックスの読み取りの拒否（`sandbox.filesystem.denyRead`）に加えるため、サンドボックスでは 2 つの設定で拒否される。片方を外しても拒否されるように、両方を置く。`allow.sh` が読み書きの追加を断るパス（保護対象）は、この一覧の 19 件を含む（`~/.claude.json` と `~/.claude/.credentials.json` は `~/.claude.json` と `~/.claude` として含む）。保護対象の `~/Library/Keychains` は、読み取りを拒否したときの影響（macOS の証明書の検証など）を確かめていないため、この一覧には入れない |
-| 6 | 認証情報 | `sandbox.credentials.envVars` | GitHub、npm、AWS のトークンの環境変数（`mode` は `deny`） | 6 | コマンドは Claude Code の環境変数を引き継ぐため、トークンを渡さないようにする | なし |
-| 7 | 通信 | `sandbox.network.allowedDomains` | GitHub のホスト | 5 | 接続先の既定は空であり、リポジトリの取得に必要なホストだけを標準とする。一覧にない接続先は、8 で確認なしに拒否する | 許可した接続先へのデータの送信は防げない |
-| 8 | 通信 | `sandbox.network.strictAllowlist` | `true` | 1 | 7 の一覧にない接続先を、確認なしで拒否する。これがないと、auto mode では Claude がコマンドごとに一覧の外の接続先（IP アドレスを含む）を付けられ、分類器が認めれば人の承認なしに接続できる | Claude Code v2.1.219 以降で使え、リポジトリの設定ファイルに書いても適用されない |
-| 9 | サンドボックスの外で動くコマンド | `sandbox.excludedCommands` | 引数を決めた `git fetch` の 6 つの形（`git fetch`、`git fetch origin`、`--prune`、`--all` の組み合わせ）、`git push`、`gh` の読み取りのサブコマンド（`permissions.allow` の `gh` と同じ 10 件） | 17 | SSH の接続と、`git` や `gh` の認証情報の読み取りは、サンドボックスの中ではできない。`git fetch` はワイルドカードを付けない。URL を付けると接続先の一覧の外に送信でき、`--upload-pack` を付けると任意のコマンドをサンドボックスの外で実行できるためである。`git pull` は外に出さない。取得は `git fetch` で行い、取り込みはサンドボックスの中の `git merge` で行う。`gh` は読み取りのサブコマンドだけを外に出す。`gh auth status` は `--show-token` でトークンを表示するため外に出さない。一覧にない `gh` のサブコマンド（`gh issue delete` など）はサンドボックスの中で実行され、認証情報を読めずに失敗する | コマンド全体がパターンに一致するときだけサンドボックスの外で動く。パイプ、リダイレクト、`&&` でつないだコマンドはサンドボックスの中で動く。`git fetch origin main` のように一覧にない形もサンドボックスの中で動き、認証が要るリポジトリでは失敗する |
-| 10 | ファイル操作ツール | `permissions.blockReadsOutsideWorkingDirectories`・`permissions.blockWritesOutsideWorkingDirectories` | どちらも `true` | 2 | Read などのファイル操作ツールはサンドボックスの対象外であり、作業ディレクトリの外の読み取りと書き込みを別に拒否する。書き込みの側は、どの権限のモードでも、Write・Edit・NotebookEdit による Claude Code の設定ファイルへの書き込みを拒否する。これがないと、auto mode では設定ファイルへの書き込みを分類器が判定し、承認されれば書き込める | 読み取りの側は Claude Code v2.1.257 以降、書き込みの側は v2.1.314 以降で使える。書き込みの側は、シェルのコマンド、MCP のツール、フックが起動するプログラムには適用されない。サンドボックスの中のコマンドも、ホームの下を読めなくなる。サンドボックスの中で動く、読み取りだけではない Bash のコマンド（`sh`、`bash`、`python3` など）は、外のパスや実行時に決まるパスを含むと、`permissions.allow` に一致していても承認プロンプトが出る（14 で拒否に置き換える）。スキルが同梱するスクリプトも作業ディレクトリの外にあるため、14 が決まった形の呼び出しだけを許可する |
-| 11 | 操作 | `permissions.allow` | `git fetch` の 6 つの形と、`gh` の読み取りの操作 | 16 | 外部の状態を変更せず、公開もしない | 11 と 12 のどちらにも一致しない操作は、権限のモードに従う |
-| 12 | 操作 | `permissions.deny` | 認証情報の読み取り、`git`・`gh` の破壊的・公開的な操作、`~/.claude/skills` の書き換え（`Edit(~/.claude/skills/**)`） | 66 | 取り消せない操作と公開する操作の実行を、利用者に残す。履歴の書き換え（`git commit --amend`、`git rebase`、`git reset --soft`）も利用者に残す。`git reset --soft` と `git commit` を続けると、`--amend` と同じ書き換えができるためである。スキルのスクリプトは 14 が承認プロンプトなしで許可するため、ファイル操作ツールで書き換えさせない | 利用者は `!` で実行できる。`gh api` は読み取りにも使えるが、書き込みと区別できないため禁止する |
-| 13 | 失敗時の表示 | `hooks.PostToolUseFailure` | スキル `sandbox-allow` の `detect-hook.sh` | 1 | コマンドがサンドボックスで失敗したときに、出力に見えた接続先とパスを `allow.sh check` で判定し、その結果と対処に使えるスキルを会話に表示する | フックはサンドボックスの外で動く。判定は設定ファイルを読むだけで、書き込まない |
-| 14 | 承認プロンプト | `hooks.PermissionRequest` | スキル `sandbox-allow` の `deny-prompt-hook.sh` | 1 | auto mode に残る Bash の承認プロンプトを、許可か拒否に置き換え、原則 7 を保つ。許可するのは、スキルが同梱するスクリプトを、サンドボックスの中で実行する単純なコマンドだけである。Claude Code がディレクトリの追加を提案していれば、`allow.sh check dir` の判定を拒否の文に加える。拒否の文の本文は、`rules/sandbox.md` の「拒否される形のコマンド」に従って書き直すか、利用者が `!` で実行する 1 行を示すことだけを伝える | 承認プロンプトの理由はフックに渡らないため、重要なパスの `rm` など、ほかの承認プロンプトが出る Bash の操作をすべて拒否する。拒否された操作は利用者が `!` で実行する。許可の条件は、アーキテクチャの 4.5 を正とする。条件の 1 つは、`~/.claude/skills` への書き込みを拒否する 2 つの規則（4 の `sandbox.filesystem.denyWrite` の `~/.claude/skills` と、12 の `Edit(~/.claude/skills/**)`）がユーザー設定か管理設定にあることであり、標準はこの 2 つを含む。ほかのモードでは動作しない |
-| 15 | プロジェクトの MCP サーバー | `enableAllProjectMcpServers` | `false` | 1 | プロジェクトの `.mcp.json` のサーバーを一括で承認しない。stdio のサーバーは利用者の権限でファイルと通信の制限なしに動くため、承認は、`sandbox.excludedCommands` にコマンドを加えるのと同じ重さで、サーバーごとに行う | 承認プロンプトでは、サーバーが何を起動するか（`command` と `args`）を確かめてから承認する |
-| 16 | MCP のツール | `hooks.PreToolUse` | スキル `sandbox-allow` の `mcp-allow-hook.sh`（マッチャー `mcp__.*`） | 1 | ユーザー設定か管理設定の `permissions.allow` に、完全な名前か `mcp__<サーバー>__*` で挙がっていない MCP のツールの呼び出しを拒否し、原則 7 と 16 を保つ。プロジェクトの設定の allow は数えない。複製したリポジトリが自分で許可を広げられないようにするためである。コマンドの末尾の `\|\| exit 2` は、スクリプトがないときや異常に終わったときも呼び出しを拒否するためのものである（終了コード 2 以外の失敗では、Claude Code は呼び出しを拒否しない） | 導入すると、今使っている MCP のツールも、allow に挙げるまで呼び出せない（`install.sh` が導入のときに知らせる）。拒否の理由に、利用者が自分のターミナルで実行する `allow.sh add mcpallow` と `mcpdeny` のコマンドを示す。設定を読めないときや `jq` がないときは拒否する。通すときは何も返さず、deny の規則はそのまま適用される。条件は、アーキテクチャの 4.5 を正とする |
+| 1 | The sandbox as a whole | `sandbox.enabled` | `true` | 1 | Commands run inside a boundary enforced by the OS sandbox | None |
+| 2 | The sandbox as a whole | `sandbox.failIfUnavailable` | `true` | 1 | This prevents a state where the user does not notice that there is no sandbox | Where the sandbox cannot start, Claude Code does not start either |
+| 3 | The sandbox as a whole | `sandbox.allowUnsandboxedCommands` | `false` | 1 | A command that failed in the sandbox is not run again without limits | None |
+| 4 | Files in the sandbox | `sandbox.filesystem.denyWrite` | `~/.claude/skills` | 1 | Commands inside the sandbox cannot rewrite the skill scripts that 14 allows without an approval prompt. Writes to this path are denied even when it is inside a writable location | This is one of the conditions for 14 to allow a script. Unless both this rule and `Edit(~/.claude/skills/**)` of 12 are in the user settings or managed settings, skill scripts are denied in auto mode (section 4.5 and limitation 82 of Architecture) |
+| 5 | Credentials | `sandbox.credentials.files` | Credential files and folders of the main CLIs, the credentials of git, the credentials of Claude Code, and the definitions of MCP servers (`~/.claude.json`, which holds tokens passed with `--header` in plain text) (`mode` is `deny`) | 19 | By default, Claude Code hides only the credentials of SSH, AWS, Google Cloud, Azure, Okta, Vault, Terraform, and GnuPG, and the sign-in information of Claude Code (`sandbox.credentials.preset`, v2.1.341 and later). It does not hide the credentials of npm, `gh`, git over HTTPS, Docker, Kubernetes, and others. The ones hidden by default are also listed, for earlier versions and for settings that turn the default off | Downloading packages that need authentication fails inside the sandbox. Claude Code also adds the `Read(...)` rules of 12 to the read denials of the sandbox (`sandbox.filesystem.denyRead`), so in the sandbox these are denied by two settings. Both are kept so that the denial remains if one is removed. The paths for which `allow.sh` refuses to add read or write access (the protected paths) include the 19 entries of this list (`~/.claude.json` and `~/.claude/.credentials.json` are covered as `~/.claude.json` and `~/.claude`). `~/Library/Keychains`, a protected path, is not in this list because the effect of denying reads of it (on certificate verification on macOS, for example) has not been verified |
+| 6 | Credentials | `sandbox.credentials.envVars` | Environment variables with the tokens of GitHub, npm, and AWS (`mode` is `deny`) | 6 | Commands inherit the environment variables of Claude Code, so this keeps tokens from being passed to them | None |
+| 7 | Network | `sandbox.network.allowedDomains` | GitHub hosts | 5 | The default is an empty list, and the base settings include only the hosts needed to fetch repositories. Hosts not in the list are denied by 8 without asking | Sending data to an allowed host cannot be prevented |
+| 8 | Network | `sandbox.network.strictAllowlist` | `true` | 1 | Hosts not in the list of 7 are denied without asking. Without this, in auto mode Claude can attach hosts outside the list (including IP addresses) to each command, and the connection is made without human approval if the classifier accepts it | Available in Claude Code v2.1.219 and later. It has no effect in the settings file of a repository |
+| 9 | Commands that run outside the sandbox | `sandbox.excludedCommands` | Six forms of `git fetch` with fixed arguments (combinations of `git fetch`, `git fetch origin`, `--prune`, and `--all`), `git push`, and the read subcommands of `gh` (the same 10 as for `gh` in `permissions.allow`) | 17 | SSH connections and reading the credentials of `git` and `gh` are not possible inside the sandbox. `git fetch` has no wildcard, because with a URL it could send data to a host outside the list, and with `--upload-pack` it could run any command outside the sandbox. `git pull` does not run outside. Fetch with `git fetch`, and integrate with `git merge` inside the sandbox. For `gh`, only the read subcommands run outside. `gh auth status` does not, because `--show-token` displays the token. `gh` subcommands that are not listed (`gh issue delete` and so on) run inside the sandbox and fail because they cannot read the credentials | A command runs outside the sandbox only when the whole command matches a pattern. Commands joined with a pipe, a redirect, or `&&` run inside the sandbox. Forms that are not listed, such as `git fetch origin main`, also run inside the sandbox and fail for repositories that need authentication |
+| 10 | File tools | `permissions.blockReadsOutsideWorkingDirectories`, `permissions.blockWritesOutsideWorkingDirectories` | Both `true` | 2 | The sandbox does not cover file tools such as Read, so reads and writes outside the working directory are denied separately. The write side denies writes to the settings files of Claude Code by Write, Edit, and NotebookEdit in every permission mode. Without it, in auto mode the classifier judges writes to the settings files, and they go through if it approves | The read side is available in Claude Code v2.1.257 and later, and the write side in v2.1.314 and later. The write side does not apply to shell commands, MCP tools, or programs started by hooks. Commands inside the sandbox also become unable to read under the home directory. When a Bash command that runs inside the sandbox and is not read-only (`sh`, `bash`, `python3`, and so on) contains an outside path or a path decided at run time, an approval prompt appears even if the command matches `permissions.allow` (14 turns it into a denial). Scripts bundled with skills are also outside the working directory, so 14 allows only calls in a fixed form |
+| 11 | Operations | `permissions.allow` | Six forms of `git fetch`, and the read operations of `gh` | 16 | They neither change external state nor publish | An operation that matches neither 11 nor 12 follows the permission mode |
+| 12 | Operations | `permissions.deny` | Reading credentials, destructive and publishing operations of `git` and `gh`, and rewriting `~/.claude/skills` (`Edit(~/.claude/skills/**)`) | 66 | Running operations that cannot be undone or that publish is left to the user. Rewriting history (`git commit --amend`, `git rebase`, `git reset --soft`) is also left to the user, because `git reset --soft` followed by `git commit` can do the same rewrite as `--amend`. The file tools cannot rewrite skill scripts, because 14 allows those scripts without an approval prompt | The user can run these with `!`. `gh api` can also read, but it is denied because reads cannot be told apart from writes |
+| 13 | What is shown on failure | `hooks.PostToolUseFailure` | `detect-hook.sh` of the `sandbox-allow` skill | 1 | When a command fails in the sandbox, the hook checks the hosts and paths seen in the output with `allow.sh check`, and shows the results and the skill that can help in the conversation | The hook runs outside the sandbox. The check only reads the settings files and does not write |
+| 14 | Approval prompts | `hooks.PermissionRequest` | `deny-prompt-hook.sh` of the `sandbox-allow` skill | 1 | The hook turns the Bash approval prompts that remain in auto mode into allow or deny, and so keeps principle 7. It allows only simple commands that run a script bundled with a skill inside the sandbox. If Claude Code suggested adding directories, the results of `allow.sh check dir` are added to the denial message. The main text of the denial message says only to rewrite the command according to "拒否される形のコマンド" in `rules/sandbox.md`, or to give the user one line to run with `!` | The reason for an approval prompt is not passed to the hook, so every other Bash operation that causes one, such as `rm` on an important path, is denied. The user runs a denied operation with `!`. Section 4.5 of Architecture is the source of truth for the conditions for allowing. One condition is that the two rules that deny writes to `~/.claude/skills` (`~/.claude/skills` in `sandbox.filesystem.denyWrite` of 4, and `Edit(~/.claude/skills/**)` of 12) are in the user settings or managed settings. The base settings include both. The hook does nothing in other modes |
+| 15 | MCP servers of a project | `enableAllProjectMcpServers` | `false` | 1 | The servers in the `.mcp.json` of a project are not approved all at once. A stdio server runs with the permissions of the user and without file or network limits, so it is approved server by server, with the same weight as adding a command to `sandbox.excludedCommands` | At the approval prompt, check what the server starts (`command` and `args`) before approving |
+| 16 | MCP tools | `hooks.PreToolUse` | `mcp-allow-hook.sh` of the `sandbox-allow` skill (matcher `mcp__.*`) | 1 | The hook blocks calls to MCP tools that are not listed in `permissions.allow` of the user settings or managed settings, by full name or as `mcp__<server>__*`, and so keeps principles 7 and 16. The allow rules of project settings do not count, so that a cloned repository cannot widen its own permissions. The `\|\| exit 2` at the end of the command blocks the call also when the script is missing or ends abnormally (Claude Code does not block a call on a failure with an exit code other than 2) | After installation, the MCP tools already in use cannot be called until they are listed in allow (`install.sh` says so when it installs). The reason for the block shows the `allow.sh add mcpallow` and `mcpdeny` commands that the user runs in their own terminal. The call is blocked when the settings cannot be read or `jq` is missing. When the hook lets a call through, it returns nothing, and the deny rules still apply. Section 4.5 of Architecture is the source of truth for the conditions |
 
-### 3.2 プロファイル（`config/profiles/`）
+### 3.2 Profiles (`config/profiles/`)
 
-必要なものだけを選んで、標準に追加する。「追加する設定」の数値は、各設定項目に追加する件数である。
+Choose only the ones you need and add them to the base settings. The numbers under "Settings added" are the counts added to each setting.
 
-下の表は同梱のプロファイルである。利用者は、同じ形の自作のプロファイルを `~/.claude/agent-airlock/profiles/<名前>.json` に置き、同梱のものと一緒に選べる。置ける項目と検査の条件、作成と修正の手順は、[許可フロー](allowance-flow.md)の 8 章に定める。
+The table below lists the bundled profiles. The user can put user-made profiles of the same form in `~/.claude/agent-airlock/profiles/<name>.json` and choose them together with the bundled ones. Section 8 of [Allowance flow](allowance-flow.md) defines what a profile can hold, what the check requires, and the steps for creating and editing one.
 
-| # | プロファイル | 用途 | 追加する設定 | 理由 | 注意点 |
+| # | Profile | For | Settings added | Reason | Notes |
 |---|---|---|---|---|---|
-| 17 | `node` | npm・Yarn・pnpm でのパッケージの取得 | `allowedDomains` 2、`allowRead` 8、`allowWrite` 7 | 取得先とキャッシュの場所が、ツールごとに決まっている | `~/Library` の下のパスは macOS だけで使う。`~/.nvm/versions/node` は Node.js 本体の実行に使うため、読み取りだけを許可する。書き込みは、パッケージのキャッシュ（`~/.npm/_cacache`、pnpm の `store` など）に限る。npm の `_npx`、pnpm のホーム（グローバルのコマンドを置き、`PATH` に入る）、corepack の置き場所（パッケージマネージャー本体）は、利用者が自分のターミナルで実行するプログラムを置き換えられるため、書き込みを許可しない。corepack が新しい版を取得するときと `npx` は、利用者が自分のターミナルで実行する |
-| 18 | `python` | pip・uv でのパッケージの取得 | `allowedDomains` 2、`allowRead` 3、`allowWrite` 3 | 取得先とキャッシュの場所が、ツールごとに決まっている | `~/Library` の下のパスは macOS だけで使う |
-| 19 | `go` | Go のモジュールの取得 | `allowedDomains` 3、`allowRead` 3、`allowWrite` 3 | 取得先とキャッシュの場所が決まっている | `storage.googleapis.com` は誰でもデータを置ける汎用のホストであり、このホストへの送信は防げない |
-| 20 | `jvm` | Gradle・Maven での依存の取得とビルド | `allowedDomains` 6、`excludedCommands` 1、`allow` 1、`deny` 2 | Gradle と、そこから起動する JDK やツールは、サンドボックスの中では失敗することがある | `./gradlew` はビルドスクリプトを含めて、ファイルと通信の制限なしで動く。Claude は作業ディレクトリのビルドスクリプトを書き換えられるため、このプロファイルを選ぶと、Claude がサンドボックスの外で任意の処理を実行できる。信頼できないリポジトリでは使わない。`deny` の 2 件は誤操作を防ぐためのものであり、境界ではない（タスク名の省略形や大文字で書くと一致しない）。`~/.gradle` と `~/.m2` には、サンドボックスの中から書き込ませない。書き込めると、その中の設定（`init.d`、`gradle.properties`、`settings.xml`）を通して、ほかのプロジェクトのビルドでも処理を動かせるためである |
-| 21 | `docker` | Docker の状態の確認 | `excludedCommands` 6、`allow` 6、`deny` 22 | Docker はサンドボックスの中では動かない。コンテナの操作はサンドボックスで制限できないため、状態の確認だけを認める。サンドボックスの外で実行するのは `permissions.allow` と同じ確認のサブコマンドだけであり、ほかのサブコマンドはサンドボックスの中で失敗する | 利用者は `!` でコンテナを操作できる |
-| 22 | `macos` | macOS での証明書の検証 | `allowMachLookup` 1 | macOS の証明書の検証は `trustd` に問い合わせるため、これを拒否すると Go や pip が証明書の検証に失敗する | サンドボックスは、列挙したサービスの動作を制限しない |
-| 23 | `local-server` | 開発サーバーの待ち受けと `localhost` での確認 | `allowLocalBinding` true | 開発サーバーの待ち受けと、`localhost` での確認に必要である | マシンで待ち受けているほかのサービスにも接続できる。この設定は macOS でだけ効果がある |
+| 17 | `node` | Downloading packages with npm, Yarn, and pnpm | `allowedDomains` 2, `allowRead` 8, `allowWrite` 7 | The download sources and cache locations are fixed for each tool | Paths under `~/Library` are used only on macOS. `~/.nvm/versions/node` is used to run Node.js itself, so only reading is allowed. Writing is limited to package caches (`~/.npm/_cacache`, the `store` of pnpm, and so on). Writing is not allowed to `_npx` of npm, the home of pnpm (which holds global commands and is in `PATH`), or the location of corepack (the package managers themselves), because it would allow replacing programs that the user runs in their own terminal. The user runs `npx`, and corepack when it fetches a new version, in their own terminal |
+| 18 | `python` | Downloading packages with pip and uv | `allowedDomains` 2, `allowRead` 3, `allowWrite` 3 | The download sources and cache locations are fixed for each tool | Paths under `~/Library` are used only on macOS |
+| 19 | `go` | Downloading Go modules | `allowedDomains` 3, `allowRead` 3, `allowWrite` 3 | The download sources and cache locations are fixed | `storage.googleapis.com` is a general-purpose host where anyone can store data, and sending data to it cannot be prevented |
+| 20 | `jvm` | Downloading dependencies and building with Gradle and Maven | `allowedDomains` 6, `excludedCommands` 1, `allow` 1, `deny` 2 | Gradle, and the JDK and tools it starts, can fail inside the sandbox | `./gradlew` runs without file or network limits, including the build scripts. Claude can rewrite the build scripts in the working directory, so choosing this profile lets Claude run anything outside the sandbox. Do not use it in a repository you do not trust. The two `deny` rules prevent mistakes and are not a boundary (an abbreviated or capitalized task name does not match). Commands inside the sandbox cannot write to `~/.gradle` or `~/.m2`, because the settings there (`init.d`, `gradle.properties`, `settings.xml`) could then run code in the builds of other projects as well |
+| 21 | `docker` | Checking the state of Docker | `excludedCommands` 6, `allow` 6, `deny` 22 | Docker does not work inside the sandbox. The sandbox cannot limit container operations, so only checking the state is permitted. Only the same checking subcommands as in `permissions.allow` run outside the sandbox, and other subcommands fail inside it | The user can operate containers with `!` |
+| 22 | `macos` | Certificate verification on macOS | `allowMachLookup` 1 | Certificate verification on macOS queries `trustd`, so denying it makes verification fail in Go and pip | The sandbox does not limit what the listed services do |
+| 23 | `local-server` | Listening by development servers and checks on `localhost` | `allowLocalBinding` true | Development servers need it to listen, and checks on `localhost` need it | Commands can also connect to other services listening on the machine. This setting has an effect only on macOS |
 
-### 3.3 標準にもプロファイルにも含めないもの
+### 3.3 What neither the base settings nor the profiles include
 
-利用者が必要に応じて、許可フローに沿って個別に追加する。
+The user adds these one by one when needed, following Allowance flow.
 
-| # | 対象 | 設定項目 | 含めない理由 |
+| # | Subject | Setting | Reason it is not included |
 |---|---|---|---|
-| 24 | 作業ディレクトリのほかに使うフォルダ | `permissions.additionalDirectories` | 場所が利用者ごとに異なり、追加するとサンドボックスの中のコマンドからも書き込めるようになる |
-| 25 | 組織内のパッケージの取得元、その他の接続先 | `sandbox.network.allowedDomains` | 接続先が利用者ごとに異なる |
-| 26 | 特定のツールのキャッシュ | `sandbox.filesystem.allowRead`・`sandbox.filesystem.allowWrite` | 使うツールが利用者ごとに異なる |
-| 27 | MCP サーバーごとのツールの許可と禁止 | `permissions.allow`・`permissions.deny` の `mcp__<サーバー>__<ツール>` | ツールの名前はサーバーの実装ごとに違い、導入する MCP サーバーも利用者ごとに異なる。利用者が、導入したサーバーの `/mcp` のツールの一覧を見て、原則 16 のとおりに、`allow.sh add mcpallow` と `mcpdeny` で個別に追加する（[許可フロー](allowance-flow.md)の 7 章） |
-| 28 | 接続してよい MCP サーバー | `allowedMcpServers` | 使うサーバーが利用者ごとに異なる。利用者が、遠隔のサーバーは `allow.sh add mcpserver` で、stdio のサーバーは設定ファイルに直接書いて、個別に追加する（[許可フロー](allowance-flow.md)の 7 章） |
+| 24 | Folders used besides the working directory | `permissions.additionalDirectories` | The location differs for each user, and adding one also lets commands inside the sandbox write to it |
+| 25 | Package sources inside an organization, and other hosts | `sandbox.network.allowedDomains` | The hosts differ for each user |
+| 26 | Caches of particular tools | `sandbox.filesystem.allowRead`, `sandbox.filesystem.allowWrite` | The tools differ for each user |
+| 27 | Allowing and denying the tools of each MCP server | `mcp__<server>__<tool>` in `permissions.allow` and `permissions.deny` | The names of the tools depend on the implementation of the server, and the MCP servers differ for each user. The user looks at the list of tools in `/mcp` for the server they added, and adds each one with `allow.sh add mcpallow` or `mcpdeny` according to principle 16 (section 7 of [Allowance flow](allowance-flow.md)) |
+| 28 | MCP servers that may be connected to | `allowedMcpServers` | The servers differ for each user. The user adds each remote server with `allow.sh add mcpserver`, and writes each stdio server directly in the settings file (section 7 of [Allowance flow](allowance-flow.md)) |
