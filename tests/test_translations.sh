@@ -1,4 +1,4 @@
-# 英語の文書と日本語版（README.ja.md、docs/ja/）の構成がずれていないことを検査する。文の意味は確かめない。
+# 英語の文書、スキル、ルールと日本語版（README.ja.md、docs/ja/）の構成がずれていないことを検査する。文の意味は確かめない。
 # tests/run.sh から読み込まれる。
 
 TRANSLATION_WORK=$(mktemp -d "${TMPDIR:-/tmp}/translations.XXXXXX")
@@ -32,8 +32,8 @@ translation_code() {
 }
 
 # 文の中のコードの語を、重複を除いて出す。<> の中は比べず、ASCII 以外の文字を含む語と、英語にした見出しは除く。
-# ~name は、日本語版の「~名前」に当たる。
-TRANSLATION_OWN_WORDS='^`(Unreleased|### (Added|Changed|Fixed)|~name)`$'
+# ~name は、日本語版の「~名前」に、VALUE_FROM_THE_FIRST_COMMAND は「1行目の出力のexpectの値」に当たる。
+TRANSLATION_OWN_WORDS='^`(Unreleased|### (Added|Changed|Fixed)|~name|VALUE_FROM_THE_FIRST_COMMAND)`$'
 translation_words() {
     awk '/^ *```/ { fence = !fence; next } !fence' "$1" \
         | sed -e 's/``[^`]*`[^`]*``//g' -e 's/<[^>]*>/<>/g' -e 's/--reason "[^"]*"/--reason ""/g' \
@@ -61,6 +61,30 @@ done
 for doc in docs/ja/*.md; do
     [ "$doc" = docs/ja/CHANGELOG.md ] && continue
     if [ -f "docs/${doc##*/}" ]; then pass; else fail "$doc の英語版がある: docs/${doc##*/}"; fi
+done
+
+# スキルとルールの日本語版は、読むためのもので、導入しない。
+for skill in skills/*/SKILL.md; do
+    name=$(basename "$(dirname "$skill")")
+    if [ -f "docs/ja/skills/$name.md" ]; then
+        translation_check "$skill" "docs/ja/skills/$name.md"
+    else
+        fail "$skill の日本語版がある: docs/ja/skills/$name.md"
+    fi
+done
+for rule in rules/*.md; do
+    if [ -f "docs/ja/$rule" ]; then
+        translation_check "$rule" "docs/ja/$rule"
+    else
+        fail "$rule の日本語版がある: docs/ja/$rule"
+    fi
+done
+for doc in docs/ja/skills/*.md; do
+    name=$(basename "$doc" .md)
+    if [ -f "skills/$name/SKILL.md" ]; then pass; else fail "$doc の英語版がある: skills/$name/SKILL.md"; fi
+done
+for doc in docs/ja/rules/*.md; do
+    if [ -f "rules/${doc##*/}" ]; then pass; else fail "$doc の英語版がある: rules/${doc##*/}"; fi
 done
 
 rm -rf "$TRANSLATION_WORK"

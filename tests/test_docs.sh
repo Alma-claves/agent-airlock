@@ -76,7 +76,7 @@ assert_empty "README と許可フローに、add mcpserver と --yes が同じ�
     "$(grep -n 'add mcpserver.*--yes\|--yes.*add mcpserver' README.md README.ja.md docs/allowance-flow.md docs/ja/allowance-flow.md)"
 
 # 文書の中の相対リンクの先が存在する。日本語版は、日本語版どうしでリンクする。
-for doc in README.md README.ja.md CHANGELOG.md docs/*.md docs/ja/*.md rules/*.md; do
+for doc in README.md README.ja.md CHANGELOG.md docs/*.md docs/ja/*.md docs/ja/skills/*.md docs/ja/rules/*.md rules/*.md skills/*/SKILL.md; do
     doc_dir=$(dirname "$doc")
     links=$(grep -oE '\]\([^)#]+' "$doc" | sed 's/^](//' | grep -vE '^[a-z]+:' || true)
     while IFS= read -r link; do

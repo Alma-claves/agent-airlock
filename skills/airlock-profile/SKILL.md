@@ -127,9 +127,9 @@ sh ~/.claude/skills/airlock-profile/scripts/profile.sh save /絶対パス/rust.j
 
 Claude が、同じリポジトリの次の場所をそろえて直す。
 
-1. `docs/sandbox-rules.md` の 3.2 の表。「追加する設定」の列には、`check` の `settings:` の値をそのまま書く。行を足したときは、後ろの行の番号を 1 つずつ増やす
-2. `README.md` のプロファイルの表
-3. 新しく作ったときは、`tests/test_config.sh` の `REQUIRED_PROFILES`、`skills/airlock-profile/scripts/profile.sh` の `BUNDLED_NAMES`（アルファベット順）、このスキルの段階 1 の同梱の名前
+1. `docs/sandbox-rules.md` と `docs/ja/sandbox-rules.md` の 3.2 の表。「追加する設定」の列には、`check` の `settings:` の値をそのまま書く。行を足したときは、後ろの行の番号を 1 つずつ増やす
+2. `README.md` と `README.ja.md` のプロファイルの表
+3. 新しく作ったときは、`tests/test_config.sh` の `REQUIRED_PROFILES`、`skills/airlock-profile/scripts/profile.sh` の `BUNDLED_NAMES`（アルファベット順）、このスキルの段階 1 の同梱の名前（日本語版の `docs/ja/skills/airlock-profile.md` も）
 4. `sh tests/run.sh` を実行し、失敗が 0 件であることを確かめる
 
 コミットと公開は、利用者が求めたときに、リポジトリの決まりに従って行う。
