@@ -291,34 +291,34 @@ assert_empty "apply-list.sh: 変数の直後に ASCII 以外の文字を置か�
 
 # スキルの文書。
 ONBOARD_SKILL=$(cat skills/mcp-onboard/SKILL.md)
-for stage in "段階 1: 信頼のレビュー" "段階 2: 追加と認証" "段階 3: 許可と拒否の一覧" "段階 4: まとめて書き込み" "段階 5: 確かめ"; do
+for stage in "Stage 1: Trust review" "Stage 2: Add and authenticate" "Stage 3: List of what to allow and deny" "Stage 4: Write them all at once" "Stage 5: Verify"; do
     assert_contains "SKILL.md: $stage がある" "$ONBOARD_SKILL" "## $stage"
 done
-assert_contains "SKILL.md: 基本の流れ（使うときに許可か拒否を設定する）の節がある" "$ONBOARD_SKILL" "## 基本の流れ: 使うときに許可か拒否を設定する"
+assert_contains "SKILL.md: 基本の流れ（使うときに許可か拒否を設定する）の節がある" "$ONBOARD_SKILL" "## Basic flow: allow or deny when used"
 assert_contains "SKILL.md: 基本の流れで、止められたツールを拒否の理由のコマンドで許可か拒否に設定する" "$ONBOARD_SKILL" "allow.sh add mcpallow mcp__example__get_item"
-assert_contains "SKILL.md: 段階 2 の終わりに、まとめて設定できることを示す" "$ONBOARD_SKILL" "『mcp-onboard でまとめて振り分けたい。example』と頼む"
-assert_contains "SKILL.md: 基本の流れで、どちらにするかを Claude が決めない" "$ONBOARD_SKILL" "どちらにするかは Claude が決めない"
-assert_contains "SKILL.md: 基本の流れで、分からないものは mcpdeny にする" "$ONBOARD_SKILL" "分からないものは \`mcpdeny\` にする"
-assert_contains "SKILL.md: 基本の流れで、説明文はツールの定義から取る" "$ONBOARD_SKILL" "ツールの定義にある説明文"
-assert_contains "SKILL.md: まとめて設定する手順の節がある" "$ONBOARD_SKILL" "## まとめて設定する手順（選ばれたときだけ）"
-assert_contains "SKILL.md: まとめて設定する手順は、選ばれたときだけ進む" "$ONBOARD_SKILL" "この手順を選んだときだけ進む。選ばれていないときは、段階 3 に進まず"
+assert_contains "SKILL.md: 段階 2 の終わりに、まとめて設定できることを示す" "$ONBOARD_SKILL" "ask \"Sort them all at once with mcp-onboard. example\""
+assert_contains "SKILL.md: 基本の流れで、どちらにするかを Claude が決めない" "$ONBOARD_SKILL" "Claude does not decide which one"
+assert_contains "SKILL.md: 基本の流れで、分からないものは mcpdeny にする" "$ONBOARD_SKILL" "If it is unclear, use \`mcpdeny\`"
+assert_contains "SKILL.md: 基本の流れで、説明文はツールの定義から取る" "$ONBOARD_SKILL" "the description in the tool definition"
+assert_contains "SKILL.md: まとめて設定する手順の節がある" "$ONBOARD_SKILL" "## Set them all at once (only when chosen)"
+assert_contains "SKILL.md: まとめて設定する手順は、選ばれたときだけ進む" "$ONBOARD_SKILL" "Go on only when the user chose these steps. Otherwise, do not go on to stage 3"
 # 節の順は、段階 2、基本の流れ、まとめて設定する手順、段階 3 である。
 assert_eq "SKILL.md: 基本の流れが段階 2 とまとめて設定する手順の間にある" \
-    "## 段階 2: 追加と認証（利用者）|## 基本の流れ: 使うときに許可か拒否を設定する|## まとめて設定する手順（選ばれたときだけ）|## 段階 3: 許可と拒否の一覧" \
-    "$(printf '%s\n' "$ONBOARD_SKILL" | grep -E '^## (段階 [23]|基本の流れ|まとめて)' | tr '\n' '|' | sed 's/|$//')"
-assert_contains "SKILL.md: 一覧の説明の行に見立てを添える" "$ONBOARD_SKILL" "\`guess: read\`（読み取りと読める）"
-assert_contains "SKILL.md: 見立てで行を変えない" "$ONBOARD_SKILL" "見立ては説明の行にだけ書き、行そのものは変えない"
+    "## Stage 2: Add and authenticate (the user)|## Basic flow: allow or deny when used|## Set them all at once (only when chosen)|## Stage 3: List of what to allow and deny" \
+    "$(printf '%s\n' "$ONBOARD_SKILL" | grep -E '^## (Stage [23]|Basic flow|Set them all)' | tr '\n' '|' | sed 's/|$//')"
+assert_contains "SKILL.md: 一覧の説明の行に見立てを添える" "$ONBOARD_SKILL" "\`guess: read\` (reads as a read)"
+assert_contains "SKILL.md: 見立てで行を変えない" "$ONBOARD_SKILL" "Write the guess only in the comment line, and do not change the entry itself"
 assert_contains "SKILL.md: 見立ては推測だと一覧の先頭に書く" "$ONBOARD_SKILL" "# guess: Claude's reading of the description. it is not a reason to allow."
 # 例の一覧で、見立てが読み取りの行も mcpdeny のままである。
 assert_contains "SKILL.md: 例で、読み取りと読める行も mcpdeny のまま" "$ONBOARD_SKILL" "guess: read (\"gets one item\")
 mcpdeny mcp__example__get_item"
 # 一覧のファイルはすべての行を ASCII で書く。例の一覧（コードブロックの中）にも ASCII 以外の文字がない。
-assert_contains "SKILL.md: 一覧のファイルは ASCII だけで書く" "$ONBOARD_SKILL" "すべての行を ASCII の印字できる文字とタブだけで書く"
+assert_contains "SKILL.md: 一覧のファイルは ASCII だけで書く" "$ONBOARD_SKILL" "Write every line of the list file, including comment lines and blank lines, with only printable ASCII characters and tabs"
 assert_empty "SKILL.md: 例の一覧が ASCII だけである" \
     "$(printf '%s\n' "$ONBOARD_SKILL" | sed -n '/^# mcp-onboard: proposed split/,/^\`\`\`$/p' | LC_ALL=C grep -n '[^ -~	]')"
 # 段階 4: expect の値は、利用者が自分のターミナルで実行した既定の実行の出力から取る。
-assert_contains "SKILL.md: expect の値は利用者の既定の実行の出力から取る" "$ONBOARD_SKILL" "利用者が自分のターミナルで実行した 1 行目の出力の \`expect:\` の値に置き換える"
-assert_contains "SKILL.md: Claude は expect の値を示さない" "$ONBOARD_SKILL" "Claude は \`expect:\` の値を示さない"
+assert_contains "SKILL.md: expect の値は利用者の既定の実行の出力から取る" "$ONBOARD_SKILL" "with the value of \`expect:\` from the output of the first line that the user ran in their own terminal"
+assert_contains "SKILL.md: Claude は expect の値を示さない" "$ONBOARD_SKILL" "Claude does not show the value of \`expect:\`"
 
 # 場所を求める処理の写しの数を書いた注記は、5 か所の一覧である。
 assert_empty "スクリプト: 写しの数を 4 か所と書いた注記がない" \
@@ -328,7 +328,7 @@ for script in skills/sandbox-allow/scripts/allow.sh skills/sandbox-allow/scripts
     assert_contains "${script}: 写しの数を 5 か所と書く" "$(cat "$script")" "変えるときは 5 か所を変える"
 done
 
-for aspect in "運営者と実装" "方式" "認証" "書き込みのツール" "外からの入力" "注釈"; do
+for aspect in "Operator and implementation" "Type" "Authentication" "Write tools" "Outside input" "Annotations"; do
     assert_contains "SKILL.md: 信頼のレビューの観点 $aspect がある" "$ONBOARD_SKILL" "| $aspect |"
 done
 # スクリプトの呼び方は、問いのフックが許可する単純な形（rules/sandbox.md の「Commands that are denied」）で書く。

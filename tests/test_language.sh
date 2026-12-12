@@ -9,7 +9,7 @@ done
 
 # 英語の文書、スキル、ルールに日本語が残っていない。例外は、README の日本語版への案内だけである。矢印などの記号は、
 # 日本語ではないため対象にしない。
-for doc in README.md CHANGELOG.md docs/*.md rules/*.md skills/sandbox-allow/SKILL.md skills/airlock-profile/SKILL.md; do
+for doc in README.md CHANGELOG.md docs/*.md rules/*.md skills/*/SKILL.md; do
     assert_empty "$doc: 日本語が残っていない" \
         "$(jq -Rr 'select(test("[\\p{Hiragana}\\p{Katakana}\\p{Han}、。「」『』（）]")) | "\(input_line_number): \(.)"' "$doc" \
             | sed -e 's/^\([0-9]*\): \[日本語\](README.ja.md)$//' \
