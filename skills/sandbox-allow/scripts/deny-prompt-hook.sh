@@ -213,7 +213,7 @@ SKILL_SETTINGS_FILTER='
   | "ok", $directories[]'
 
 # 案内の文を組み立てられないときに返す拒否。jq を使わずに出せるよう、決まった文にする。
-FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied instead of showing an approval prompt (the full message could not be built). Rewrite the command as described in the rules under 拒否される形のコマンド, or give the user one line to run with !."}}}'
+FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied instead of showing an approval prompt (the full message could not be built). Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !."}}}'
 
 # 拒否する入力なら、提案されたディレクトリの配列を出す（ないときは空の配列）。ほかの入力では何も出さない。
 SELECT_FILTER='
@@ -227,7 +227,7 @@ SELECT_FILTER='
 
 MESSAGE_FILTER='
   def denial:
-    "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under 拒否される形のコマンド, or give the user one line to run with !.";
+    "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !.";
   def check_line:
     "- dir \(.value): \(.result // "could not be judged") (\(.reason // "the output of allow.sh check could not be read"))";
   {

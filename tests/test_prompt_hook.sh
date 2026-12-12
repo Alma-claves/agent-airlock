@@ -16,14 +16,14 @@ assert_eq "問いのフック: イベント名を返す" PermissionRequest "$(pr
 assert_eq "問いのフック: 自動承認のモードの Bash の問いを拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
 
 message=$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.message)
-assert_eq "問いのフック: 拒否の文を短い決まった文にする" "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under 拒否される形のコマンド, or give the user one line to run with !." "$message"
-assert_contains "問いのフック: ルールの節を示す" "$message" "under 拒否される形のコマンド"
+assert_eq "問いのフック: 拒否の文を短い決まった文にする" "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !." "$message"
+assert_contains "問いのフック: ルールの節を示す" "$message" "under \"Commands that are denied\""
 assert_contains "問いのフック: 利用者の実行を案内する" "$message" "one line to run with !"
 assert_not_contains "問いのフック: 提案がなければ判定しない" "$message" "were judged"
-assert_contains "ルール: 拒否の文が示す節がある" "$(cat rules/sandbox.md)" "### 拒否される形のコマンド"
+assert_contains "ルール: 拒否の文が示す節がある" "$(cat rules/sandbox.md)" "### Commands that are denied"
 fallback=$(sed -n "s/^FALLBACK_DENY='\(.*\)'\$/\1/p" "$PROMPT_HOOK")
 assert_eq "問いのフック: 固定の文も拒否する" deny "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.behavior)"
-assert_contains "問いのフック: 固定の文もルールの節を示す" "$fallback" "under 拒否される形のコマンド"
+assert_contains "問いのフック: 固定の文もルールの節を示す" "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.message)" "under \"Commands that are denied\""
 assert_contains "問いのフック: 固定の文は組み立てられなかったと示す" "$fallback" "could not be built"
 
 for mode in default acceptEdits plan dontAsk bypassPermissions; do

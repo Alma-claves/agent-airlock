@@ -331,7 +331,7 @@ done
 for aspect in "運営者と実装" "方式" "認証" "書き込みのツール" "外からの入力" "注釈"; do
     assert_contains "SKILL.md: 信頼のレビューの観点 $aspect がある" "$ONBOARD_SKILL" "| $aspect |"
 done
-# スクリプトの呼び方は、問いのフックが許可する単純な形（rules/sandbox.md の「拒否される形のコマンド」）で書く。
+# スクリプトの呼び方は、問いのフックが許可する単純な形（rules/sandbox.md の「Commands that are denied」）で書く。
 assert_empty "SKILL.md: apply-list.sh の呼び方が単純な形である" \
     "$(printf '%s\n' "$ONBOARD_SKILL" | grep 'apply-list.sh' | grep '^sh ' | grep -v '^sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh [^|;&$<>*]*$')"
 assert_contains "SKILL.md: apply-list.sh の呼び方を示す" "$ONBOARD_SKILL" "sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh /"
