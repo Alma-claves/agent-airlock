@@ -92,22 +92,23 @@ RELEASE_MANIFEST="$RELEASE_HOME/.claude/agent-airlock.manifest.json"
 mkdir -p "$RELEASE_HOME"
 printf '0.3.0\n' > "$RELEASE_REPO/VERSION"
 assert_eq "--version: git のリポジトリでなければ VERSION の値" 0.3.0 "$(release_version version)"
-assert_eq "--version: 導入していなければ なし" なし "$(release_version installed)"
+assert_eq "--version: 導入していなければ none" none "$(release_version installed)"
 if [ -e "$RELEASE_HOME/.claude" ]; then fail "--version: 何も書き込まない"; else pass; fi
 output=$(release_install)
-assert_contains "導入: 版を示す" "$output" "version: 0.3.0"
+assert_contains "導入: 版を示す" "$output" "Install agent-airlock 0.3.0"
 assert_eq "導入: 版を台帳に記録する" 0.3.0 "$(jq -r .version "$RELEASE_MANIFEST")"
 assert_eq "--version: 導入済みの版を示す" 0.3.0 "$(release_version installed)"
-output=$(release_install)
-assert_contains "再実行: 同じ版なら台帳を変えない" "$output" "manifest_changed: no"
+before=$(cat "$RELEASE_MANIFEST")
+release_install >/dev/null
+assert_eq "再実行: 同じ版なら台帳を変えない" "$before" "$(cat "$RELEASE_MANIFEST")"
 printf '0.4.0\n' > "$RELEASE_REPO/VERSION"
 release_install >/dev/null
 assert_eq "更新: 台帳の版を変える" 0.4.0 "$(jq -r .version "$RELEASE_MANIFEST")"
 jq 'del(.version)' "$RELEASE_MANIFEST" > "$RELEASE_WORK/manifest.json"
 cp "$RELEASE_WORK/manifest.json" "$RELEASE_MANIFEST"
-assert_eq "--version: 版の記録がない台帳は 不明" 不明 "$(release_version installed)"
+assert_eq "--version: 版の記録がない台帳は unknown" unknown "$(release_version installed)"
 chmod 000 "$RELEASE_HOME/.claude"
-assert_eq "--version: 台帳を見られなければ なし ではなく 不明" 不明 "$(release_version installed)"
+assert_eq "--version: 台帳を見られなければ none ではなく unknown" unknown "$(release_version installed)"
 chmod 755 "$RELEASE_HOME/.claude"
 release_install --uninstall >/dev/null
 assert_eq "解除: 版の記録がない台帳でも解除できる" 0 "$?"

@@ -188,7 +188,7 @@ rm "$OWN_MANIFEST"
 jq '.theme = "dark"' "$OWN_SETTINGS" > "$OWN_WORK/s15.json"
 cp "$OWN_WORK/s15.json" "$OWN_SETTINGS"
 output=$(own_run --uninstall --adopt --dry-run)
-assert_contains "取り込みの解除（確認）: 標準の値を取り込む" "$output" "adopt: sandbox.enabled"
+assert_contains "取り込みの解除（確認）: 標準の値を取り込む" "$output" "  sandbox.enabled = true"
 assert_not_contains "取り込みの解除（確認）: ない台帳を消すと示さない" "$output" "manifest.json"
 own_run --uninstall --adopt >/dev/null
 assert_eq "取り込みの解除: 成功する" 0 "$?"

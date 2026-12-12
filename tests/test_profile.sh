@@ -200,10 +200,10 @@ profile_install() {
 profile_home_reset 5
 mkdir -p "$PROFILE_HOME/.claude/agent-airlock/profiles"
 printf '%s\n' "$PROFILE_RUST" > "$PROFILE_SAVED"
-assert_contains "install: 一覧に自作のプロファイルを示す" "$("$TEST_SHELL" install.sh --list-profiles --home "$PROFILE_HOME")" "rust（自作）"
+assert_contains "install: 一覧に自作のプロファイルを示す" "$("$TEST_SHELL" install.sh --list-profiles --home "$PROFILE_HOME")" "rust (own)"
 output=$(profile_install --profile node,rust)
 assert_eq "install: 自作のプロファイルで成功する" 0 "$?"
-assert_eq "install: 自作のプロファイルの場所を示す" "$PROFILE_SAVED" "$(profile_field "$output" own_profile)"
+assert_contains "install: 自作のプロファイルを見分けて示す" "$output" "Profiles: node, rust (own)"
 domains=$(jq -c .sandbox.network.allowedDomains "$PROFILE_HOME/.claude/settings.json")
 assert_contains "install: 自作の値を加える" "$domains" "static.crates.io"
 assert_contains "install: 同梱の値も加える" "$domains" "registry.npmjs.org"
@@ -228,12 +228,12 @@ assert_eq "install: 断る値があれば設定を変えない" "$before" "$(cat
 printf '%s\n' "$PROFILE_RUST" > "$PROFILE_HOME/.claude/agent-airlock/profiles/node.json"
 output=$(profile_install --profile node 2>&1)
 assert_eq "install: 同梱と同じ名前は終了コード 2" 2 "$?"
-assert_contains "install: 同じ名前を示す" "$output" "同梱と自作の両方にある: node"
+assert_contains "install: 同じ名前を示す" "$output" "both a bundled profile and your own are named node"
 rm "$PROFILE_HOME/.claude/agent-airlock/profiles/node.json"
 
 # 解除: スキルを除き、自作のプロファイルは残す。
 output=$(profile_install --uninstall)
-assert_eq "解除: 自作のプロファイルの場所を示す" "$PROFILE_HOME/.claude/agent-airlock/profiles" "$(profile_field "$output" kept)"
+assert_eq "解除: 自作のプロファイルの場所を示す" "$PROFILE_HOME/.claude/agent-airlock/profiles" "$(profile_field "$output" "Kept your own profiles")"
 if [ -f "$PROFILE_SAVED" ]; then pass; else fail "解除: 自作のプロファイルを残す"; fi
 if [ -e "$PROFILE_HOME/.claude/skills/airlock-profile" ]; then fail "解除: スキル airlock-profile を除く"; else pass; fi
 

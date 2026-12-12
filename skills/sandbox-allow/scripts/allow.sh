@@ -737,7 +737,7 @@ check_rule() {
     # ASCII 以外の文字を含む規則は、Claude Code が実際のコマンドに一致させるかを確かめられない。--deny では、
     # 効かない規則と一緒に excludedCommands を書き込むことになるため断る。
     if ! sa_is_printable_ascii "$body"; then
-        RULE_ERROR="the $1 rule has a character outside printable ASCII, so it may never match: $2"
+        RULE_ERROR="the $1 rule has a character outside printable ASCII, so it cannot be verified to match: $2"
         return
     fi
     case "$body" in
