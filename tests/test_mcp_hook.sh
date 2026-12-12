@@ -60,11 +60,11 @@ assert_empty "MCP のフック: MCP でないツールは扱わない" "$(mcp_ru
 
 reason=$(mcp_run mcp__demo__create_item | jq -r '.hookSpecificOutput.permissionDecisionReason')
 assert_contains "MCP のフック: 理由にツールの名前を示す" "$reason" "mcp__demo__create_item"
-assert_contains "MCP のフック: 理由にユーザー設定の allow に足すことを示す" "$reason" "~/.claude/settings.json の permissions.allow"
+assert_contains "MCP のフック: 理由にユーザー設定の allow に足すことを示す" "$reason" "permissions.allow"
 assert_contains "MCP のフック: 理由に allow.sh add mcpallow のコマンドを示す" "$reason" \
-    'sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add mcpallow mcp__demo__create_item --reason "<使い道>" --yes'
+    'sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add mcpallow mcp__demo__create_item --reason "<reason>" --yes'
 assert_contains "MCP のフック: 理由に allow.sh add mcpdeny のコマンドを示す" "$reason" \
-    'sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add mcpdeny mcp__demo__create_item --reason "<使い道>"'
+    'sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add mcpdeny mcp__demo__create_item --reason "<reason>"'
 reason=$(mcp_run "mcp__demo__it's;rm" | jq -r '.hookSpecificOutput.permissionDecisionReason')
 assert_contains "MCP のフック: コマンドのツールの名前は、シェルで安全に貼れる形にする" "$reason" \
     "add mcpallow 'mcp__demo__it'\\''s;rm' --reason"

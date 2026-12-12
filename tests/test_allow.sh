@@ -192,7 +192,7 @@ for rule in 'Bash(*)' '*' '' 'Bash()' 'Read(~/.ssh/**)' 'bash *' 'Bash(python3 *
     assert_eq "add: --allow [$rule] は断る" 1 "$?"
 done
 output=$(allow_add exclude 'terraform *' --reason "x" --deny 'terraform apply *' --allow 'Bash(rm *)' --yes)
-assert_contains "add: --allow が外に出すコマンドの操作でなければ、その理由を示す" "$(allow_field "$output" reason)" "サンドボックスの外で動かすコマンド（terraform *）の操作だけ"
+assert_contains "add: --allow が外に出すコマンドの操作でなければ、その理由を示す" "$(allow_field "$output" reason)" "operations of the command that runs outside the sandbox (terraform *)"
 for rule in 'Bash(*)' '*' '' 'Bash()' 'Read(~/.ssh/**)'; do
     allow_add exclude 'terraform *' --reason "x" --deny "$rule" >/dev/null 2>&1
     assert_eq "add: --deny [$rule] は断る" 1 "$?"
@@ -341,10 +341,10 @@ fault_tool "$ALLOW_WORK/fake-bin" sort
 fault_tool "$ALLOW_WORK/fake-bin" tr
 output=$(PATH="$ALLOW_WORK/fake-bin:$PATH"; export PATH; fault_once 1 "$FAULT_NEVER" allow_check dir '~/.claude/skills/a')
 assert_eq "check: sort と tr が失敗しても、保護対象のパスを refuse にする（使う形に戻す退行を捕まえる）" refuse "$(allow_field "$output" result)"
-assert_contains "check: sort と tr が失敗しても、保護対象に触れることを理由に示す（使う形に戻す退行を捕まえる）" "$(allow_field "$output" reason)" "Claude Code の設定のいずれかに触れる"
+assert_contains "check: sort と tr が失敗しても、保護対象に触れることを理由に示す（使う形に戻す退行を捕まえる）" "$(allow_field "$output" reason)" "or Claude Code settings"
 output=$(PATH="$ALLOW_WORK/fake-bin:$PATH"; export PATH; fault_once 1 "$FAULT_NEVER" allow_check dir /opt/zz)
 assert_eq "check: sort と tr が失敗しても、ほかのパスは confirm にする（使う形に戻す退行を捕まえる）" confirm "$(allow_field "$output" result)"
-assert_contains "check: sort と tr が失敗しても、ほかのパスの理由を示す（使う形に戻す退行を捕まえる）" "$(allow_field "$output" reason)" "追加したディレクトリには"
+assert_contains "check: sort と tr が失敗しても、ほかのパスの理由を示す（使う形に戻す退行を捕まえる）" "$(allow_field "$output" reason)" "Sandboxed commands can also write"
 assert_eq "check: 保護対象の一覧を作るときに sort と tr を 1 回も呼ばない" 0 \
     "$(PATH="$ALLOW_WORK/fake-bin:$PATH"; export PATH; fault_calls allow_check dir /opt/zz)"
 
@@ -452,7 +452,7 @@ assert_eq "add: tr を 1 回も呼ばない" 0 \
 FAULT_BIN="$ALLOW_WORK/fake-jq"
 allow_reset
 output=$( (PATH="$FAULT_BIN:$PATH"; export PATH; fault_once 1 1 allow_add exclude 'terraform *' --reason "x" --deny 'terraform apply *') 2>&1)
-assert_contains "add: --deny の規則を加える jq が失敗したら、その理由を示す" "$output" "--deny の規則を加えられない"
+assert_contains "add: --deny の規則を加える jq が失敗したら、その理由を示す" "$output" "cannot add the --deny rule"
 assert_eq "add: --deny の規則を加える jq が失敗したら書き込まない" '{}' "$(jq -c . "$ALLOW_SETTINGS")"
 
 # 記録の行の日付を作る date（2 回目の date。1 回目はバックアップの名前）が失敗したら、記録せずに、記録できなかったことを示す。
@@ -470,7 +470,7 @@ chmod +x "$ALLOW_WORK/fake-restore/jq"
 fault_tool "$ALLOW_WORK/fake-restore" mv
 allow_reset
 output=$( (PATH="$ALLOW_WORK/fake-restore:$PATH"; export PATH; fault_once 2 "$FAULT_NEVER" allow_add domain example.org --reason "x") 2>&1)
-assert_contains "add: 書き込みを確かめられず、元にも戻せなければ、そのことを示す" "$output" "元にも戻せなかった"
+assert_contains "add: 書き込みを確かめられず、元にも戻せなければ、そのことを示す" "$output" "could not be restored"
 assert_contains "add: 元に戻せなければ、バックアップの場所を示す" "$output" ".bak-"
 unset FAULT_BIN
 
@@ -494,7 +494,7 @@ assert_eq "check: 項目がなければ present を no にする" no "$(allow_fi
 allow_reset
 output=$(HOME="$(printf '/tmp/a\nb')" "$TEST_SHELL" "$ALLOW_SCRIPT" check read /opt/zz --settings "$ALLOW_SETTINGS" 2>&1)
 assert_empty "check: HOME に制御文字があれば判定を出さない" "$(allow_field "$output" result)"
-assert_contains "check: HOME に制御文字があれば、その理由を示す" "$output" "制御文字"
+assert_contains "check: HOME に制御文字があれば、その理由を示す" "$output" "control character"
 
 # --deny と --allow の規則に ASCII の印字できる文字以外があれば、Claude Code が実際のコマンドに一致させるかを
 # 確かめられないため、書き込まない。以前は、キリル文字の і を使った効かない --deny と一緒に exclude を書き込んだ。
@@ -506,7 +506,7 @@ for option in --deny --allow; do
         output=$(allow_add exclude 'terraform *' --reason "x" --yes --deny 'Bash(terraform apply *)' --allow 'Bash(terraform stаtus)')
     fi
     assert_eq "add: $option の規則に ASCII 以外の文字があれば書き込まない" no "$(allow_field "$output" written)"
-    assert_contains "add: $option の規則に ASCII 以外の文字があれば、その理由を示す" "$(allow_field "$output" reason)" "ASCII の印字できる文字以外"
+    assert_contains "add: $option の規則に ASCII 以外の文字があれば、その理由を示す" "$(allow_field "$output" reason)" "outside printable ASCII"
 done
 assert_eq "add: 規則に ASCII 以外の文字があれば設定を変えない" '{}' "$(jq -c . "$ALLOW_SETTINGS")"
 
@@ -585,26 +585,26 @@ b"; do
 done
 
 output=$(allow_check mcpallow mcp__example__get_item)
-assert_contains "mcpallow: /mcp の説明で確かめることを示す" "$(allow_field "$output" reason)" "/mcp のツールの説明で確かめてから"
+assert_contains "mcpallow: /mcp の説明で確かめることを示す" "$(allow_field "$output" reason)" "check its description in /mcp"
 assert_contains "mcpallow: add のコマンドに --yes を付ける" "$(allow_field "$output" command)" "add mcpallow mcp__example__get_item --reason"
 assert_contains "mcpallow: サーバー単位の規則は、あとで足したツールも通ることを示す" \
-    "$(allow_field "$(allow_check mcpallow 'mcp__example__*')" reason)" "あとで足した書き込みのツールも通る"
+    "$(allow_field "$(allow_check mcpallow 'mcp__example__*')" reason)" "write tools the server adds later"
 assert_contains "mcpallow: deny にある名前は、その理由を示す" \
-    "$(allow_field "$(allow_check mcpallow mcp__example__delete_item)" reason)" "permissions.deny にある"
+    "$(allow_field "$(allow_check mcpallow mcp__example__delete_item)" reason)" "already in permissions.deny"
 assert_eq "mcpdeny: deny にある名前は present を yes にする" yes \
     "$(allow_field "$(allow_check mcpdeny mcp__example__delete_item)" present)"
 assert_contains "mcpdeny: サーバー単位の deny を断る理由を示す" \
-    "$(allow_field "$(allow_check mcpdeny 'mcp__example__*')" reason)" "読み取りのツールも拒否する"
+    "$(allow_field "$(allow_check mcpdeny 'mcp__example__*')" reason)" "would also block the read tools"
 assert_contains "mcpserver: allowedMcpServers がないときは、ほかのサーバーに接続できなくなることを示す" \
-    "$(allow_field "$(allow_check mcpserver https://mcp.example.com/mcp)" reason)" "これ以外のすべての MCP サーバーに接続できなくなる"
+    "$(allow_field "$(allow_check mcpserver https://mcp.example.com/mcp)" reason)" "every other MCP server stops connecting"
 assert_contains "mcpserver: * を含む URL は、一致する範囲を示す" \
-    "$(allow_field "$(allow_check mcpserver 'https://*.example.com/*')" reason)" "形に当たるすべての URL"
+    "$(allow_field "$(allow_check mcpserver 'https://*.example.com/*')" reason)" "every URL that matches"
 allow_reset '{"allowedMcpServers": []}'
 assert_contains "mcpserver: allowedMcpServers が空のときも、ほかのサーバーに接続できなくなることを示す" \
-    "$(allow_field "$(allow_check mcpserver https://mcp.example.com/mcp)" reason)" "これ以外のすべての MCP サーバーに接続できなくなる"
+    "$(allow_field "$(allow_check mcpserver https://mcp.example.com/mcp)" reason)" "every other MCP server stops connecting"
 allow_reset '{"allowedMcpServers": [{"serverUrl": "https://other.example.com/mcp"}]}'
 output=$(allow_check mcpserver https://mcp.example.com/mcp)
-assert_not_contains "mcpserver: allowedMcpServers があれば、ほかのサーバーが止まるとは示さない" "$(allow_field "$output" reason)" "接続できなくなる"
+assert_not_contains "mcpserver: allowedMcpServers があれば、ほかのサーバーが止まるとは示さない" "$(allow_field "$output" reason)" "stops connecting"
 assert_eq "mcpserver: 同じ serverUrl がなければ present を no にする" no "$(allow_field "$output" present)"
 assert_eq "mcpserver: 同じ serverUrl があれば present を yes にする" yes \
     "$(allow_field "$(allow_check mcpserver https://other.example.com/mcp)" present)"
@@ -623,7 +623,7 @@ rm -f "$ALLOW_SETTINGS"
 assert_eq "mcpallow: 設定ファイルがなくても判定する" confirm \
     "$(allow_field "$(allow_check mcpallow mcp__example__get_item)" result)"
 assert_contains "mcpserver: 設定ファイルがなければ allowedMcpServers もないものとして示す" \
-    "$(allow_field "$(allow_check mcpserver https://mcp.example.com/mcp)" reason)" "まだないか空であり"
+    "$(allow_field "$(allow_check mcpserver https://mcp.example.com/mcp)" reason)" "is missing or empty"
 
 # add: MCP の種類。
 allow_reset
@@ -631,7 +631,7 @@ allow_add mcpallow mcp__example__get_item --reason "x" >/dev/null
 assert_eq "add: mcpallow は --yes がなければ書き込まない" '{}' "$(jq -c . "$ALLOW_SETTINGS")"
 output=$(allow_add mcpserver https://mcp.example.com/mcp --reason "x")
 assert_eq "add: mcpserver は --yes がなければ書き込まない" no "$(allow_field "$output" written)"
-assert_contains "add: mcpserver を --yes なしで実行すると、判定の理由を示す" "$(allow_field "$output" reason)" "これ以外のすべての MCP サーバーに接続できなくなる"
+assert_contains "add: mcpserver を --yes なしで実行すると、判定の理由を示す" "$(allow_field "$output" reason)" "every other MCP server stops connecting"
 assert_eq "add: mcpserver を --yes なしで実行しても設定を変えない" '{}' "$(jq -c . "$ALLOW_SETTINGS")"
 for kind_value in "mcpallow mcp__example__get${tab}item" "mcpserver https://mcp.example.com/a${tab}b"; do
     allow_add "${kind_value%% *}" "${kind_value#* }" --reason "x" --yes >/dev/null 2>&1

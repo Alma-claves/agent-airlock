@@ -102,14 +102,14 @@ DETECT_FILTER='
 # 判定の結果から、Claude に伝える文を作る。
 MESSAGE_FILTER='
   def compound_note:
-    "このコマンドはパイプ、&&、;、リダイレクトなどを含むため、excludedCommands に一致するツールで始まっていてもサンドボックスの中で実行されます。そのツールを単独で実行し直すと成功することがあります。";
-  def kind_text: if .kind == null then "read か write" else .kind end;
+    " The command has a pipe, &&, ;, a redirect or similar, so it ran inside the sandbox even if it starts with a tool in excludedCommands. Running that tool on its own may succeed.";
+  def kind_text: if .kind == null then "read or write" else .kind end;
   def present_text:
-    if .present == "yes" then "設定に既にあります。許可の不足ではないため、セッションの開き直しか別の原因を確かめてください。"
-    elif .present == "no" then "設定にはありません。"
+    if .present == "yes" then " Already in the settings, so this is not a missing allowance. Reopen the session or look for another cause."
+    elif .present == "no" then " Not in the settings."
     else "" end;
   def result_line:
-    "- \(kind_text) \(.value): \(.result // "判定できない")（\(.reason // "allow.sh check の出力を読めない")）。"
+    "- \(kind_text) \(.value): \(.result // "could not be judged") (\(.reason // "the output of allow.sh check could not be read"))."
     + present_text;
 
   .detected as $detected
@@ -118,21 +118,21 @@ MESSAGE_FILTER='
       hookSpecificOutput: {
         hookEventName: "PostToolUseFailure",
         additionalContext: (
-          "サンドボックスによって失敗した可能性があります（見えた語: \($detected.seen | join(", "))）。"
+          "The sandbox may have caused this failure (seen: \($detected.seen | join(", ")))."
           + (if $detected.compound then compound_note else "" end)
           + (if ($checks | length) > 0 then
-               "\n出力に見えた値を allow.sh check で判定しました（設定は変更していません）:\n"
+               "\nValues seen in the output were judged with allow.sh check (settings unchanged):\n"
                + ($checks | map(result_line) | join("\n"))
-               + skipped_note($detected.targets | length; $checks | length; $max; "値")
-               + "\n判定は出力に見えた値そのものについてのものです。"
+               + skipped_note($detected.targets | length; $checks | length; $max; "value")
+               + "\nEach result is about the exact value seen in the output."
                # 出力の末尾のブロックも、違反がなく Claude Code がブロックを付けないときは、コマンドが偽装できる。
                # どの値も確かめられないため、利用者が実行するコマンドは付けない（docs/architecture.md の制約 81）。
-               + "値はコマンドの出力から取り出したものであり、偽装されうるため、利用者が実行するコマンドを付けていません。"
-               + (if any($checks[]; .trusted | not) then "出力の末尾の <sandbox_violations> のブロックの外から取り出した値は、特に、ツールが表示したものとは限りません。" else "" end)
-               + (if any($checks[]; .kind == null) then "read か write のものは、判定はどちらでも同じです。" else "" end)
-               + "refuse のものは、追加を提案しません。原因と最も狭い範囲は、スキル sandbox-allow で確かめてから利用者に提案してください。追加は利用者が自分のターミナルで行います。"
+               + " The values come from command output and can be forged, so no command for the user is included."
+               + (if any($checks[]; .trusted | not) then " Values taken from outside the trailing <sandbox_violations> block may not even have been printed by the tool." else "" end)
+               + (if any($checks[]; .kind == null) then " For read or write, the result is the same either way." else "" end)
+               + " Do not suggest adding refused values. Use the sandbox-allow skill to find the cause and the narrowest scope before suggesting anything. The user adds allowances in their own terminal."
              else
-               "スキル sandbox-allow で、原因と許可してよいかを判定できます。"
+               " Use the sandbox-allow skill to find the cause and judge whether to allow it."
              end)
         )
       }

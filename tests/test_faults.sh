@@ -141,7 +141,7 @@ output=$(jq -cn '{tool_name: "Bash", permission_mode: "auto", tool_input: {comma
         permission_suggestions: [{type: "addDirectories", directories: ["/opt/a\u0000b"]}]}' \
     | HOME=$FH "$TEST_SHELL" "$FAULT_PLAIN/deny-prompt-hook.sh" | jq -r .hookSpecificOutput.decision.message)
 assert_not_contains "問いのフック: NUL を含む提案を、NUL を落とした値として判定しない" "$output" ": confirm"
-assert_contains "問いのフック: NUL を含む提案は、判定できなかったと示す" "$output" "判定できませんでした"
+assert_contains "問いのフック: NUL を含む提案は、判定できなかったと示す" "$output" "could not be judged"
 
 # Claude Code がドットで始まる名前の管理設定を読むかを確かめていないため、それらも読む。
 fault_settings "$FAULT_ALLOWED"
@@ -185,8 +185,8 @@ for state in unreadable missing; do
     fi
     assert_eq "問いのフック: lib.sh を読み込めなければ拒否する [$state]" deny "$(fault_hook "$FAULT_NOLIB/deny-prompt-hook.sh" 2>/dev/null)"
     output=$(fault_detect_context "$FAULT_NOLIB/detect-hook.sh")
-    assert_contains "検知のフック: lib.sh を読み込めなくても案内を返す [$state]" "$output" "スキル sandbox-allow で、原因と許可してよいかを判定できます"
-    assert_not_contains "検知のフック: lib.sh を読み込めなければ判定しない [$state]" "$output" "判定しました"
+    assert_contains "検知のフック: lib.sh を読み込めなくても案内を返す [$state]" "$output" "Use the sandbox-allow skill to find the cause"
+    assert_not_contains "検知のフック: lib.sh を読み込めなければ判定しない [$state]" "$output" "were judged"
     output=$("$TEST_SHELL" "$FAULT_NOLIB/allow.sh" check read /opt/zz --home "$FH" 2>/dev/null)
     assert_empty "allow.sh: lib.sh を読み込めなければ判定を出さない [$state]" "$(fault_field "$output" result)"
     if [ "$state" = unreadable ]; then
@@ -321,7 +321,7 @@ fault_suggested() {
     fault_message=$(printf '%s' "$fault_hook_out" | jq -r .hookSpecificOutput.decision.message 2>/dev/null)
     case $fault_message in
         *"dir /opt/d1:"*"dir /opt/d2:"*"dir /opt/d3:"*) printf '%s-complete' "$fault_behavior" ;;
-        *判定できませんでした* | *組み立てられませんでした*) printf '%s-failed' "$fault_behavior" ;;
+        *"could not be judged"* | *"could not be built"*) printf '%s-failed' "$fault_behavior" ;;
         *) printf '%s-partial' "$fault_behavior" ;;
     esac
 }
@@ -345,8 +345,8 @@ fault_detected() {
     fault_context=$(printf '%s' "$fault_hook_out" | jq -r .hookSpecificOutput.additionalContext 2>/dev/null)
     case $fault_context in
         *"/opt/f1: "*"/opt/f2: "*"/opt/f3: "*) printf complete ;;
-        *判定しました*) printf partial ;;
-        *"スキル sandbox-allow で、原因と許可してよいかを判定できます"*) printf guidance ;;
+        *"were judged"*) printf partial ;;
+        *"Use the sandbox-allow skill to find the cause"*) printf guidance ;;
         *) printf other ;;
     esac
 }
@@ -364,7 +364,7 @@ output=$(jq -cn --arg cwd "$FH/work" '{hook_event_name: "PostToolUseFailure", to
         tool_input: {command: "touch x"},
         error: "x: /opt/f1: Operation not permitted\nx: /opt/f2: Operation not permitted\nx: /opt/f3: Operation not permitted\nx: /opt/f4: Operation not permitted"}' \
     | HOME=$FH "$TEST_SHELL" "$FAULT_PLAIN/detect-hook.sh" | jq -r .hookSpecificOutput.additionalContext)
-assert_contains "検知のフック: 判定しなかった値の数を示す" "$output" "ほかに 1 件の値は判定していません（判定は 3 件まで）"
+assert_contains "検知のフック: 判定しなかった値の数を示す" "$output" "1 more value(s) not judged (limit: 3)."
 
 # 提案の値の末尾に改行があっても、改行を落とした別の値として判定しない。制御文字を含む値は判定に渡さず、
 # 判定できなかったと示す。以前は、コマンド置換が末尾の改行を落とし、改行のない別の値を判定して confirm と示した。
@@ -372,7 +372,7 @@ output=$(jq -cn '{tool_name: "Bash", permission_mode: "auto", tool_input: {comma
         permission_suggestions: [{type: "addDirectories", directories: ["/opt/x\n"]}]}' \
     | HOME=$FH "$TEST_SHELL" "$FAULT_PLAIN/deny-prompt-hook.sh" | jq -r .hookSpecificOutput.decision.message)
 assert_not_contains "問いのフック: 末尾に改行のある提案を、改行のない値として判定しない" "$output" ": confirm"
-assert_contains "問いのフック: 末尾に改行のある提案は、判定できなかったと示す" "$output" "判定できませんでした"
+assert_contains "問いのフック: 末尾に改行のある提案は、判定できなかったと示す" "$output" "could not be judged"
 
 # --- allow.sh -----------------------------------------------------------------------------------
 
@@ -474,7 +474,7 @@ fault_sweep "allow.sh: sa_is_printable_ascii の失敗で mcpserver を refuse �
 for kind in dir read write; do
     output=$(fault_once 1 1 "$TEST_SHELL" "$FAULT_WORK/allow-sa_each/allow.sh" check "$kind" /opt/zz --home "$FA" --settings "$FA/.claude/settings.json")
     assert_eq "allow.sh: 保護対象の一覧を作れなければ $kind を refuse にする" refuse "$(fault_field "$output" result)"
-    assert_contains "allow.sh: 保護対象の一覧を作れないことを理由に示す [$kind]" "$(fault_field "$output" reason)" "保護対象のパスの一覧を作れない"
+    assert_contains "allow.sh: 保護対象の一覧を作れないことを理由に示す [$kind]" "$(fault_field "$output" reason)" "Cannot build the list of protected paths"
 done
 
 # 保護対象の一覧が、作れたのに空のときも refuse にする。今のコードでは一覧は空にならないため、一覧を作る
@@ -487,7 +487,7 @@ grep -q '^protected_list() { :; }$' "$FAULT_EMPTY_LIST/allow.sh" || fail "失敗
 for kind in dir read write; do
     output=$("$TEST_SHELL" "$FAULT_EMPTY_LIST/allow.sh" check "$kind" /opt/zz --home "$FA" --settings "$FA/.claude/settings.json")
     assert_eq "allow.sh: 保護対象の一覧が空なら $kind を refuse にする" refuse "$(fault_field "$output" result)"
-    assert_contains "allow.sh: 保護対象の一覧が空なら、一覧を作れないことを理由に示す [$kind]" "$(fault_field "$output" reason)" "保護対象のパスの一覧を作れない"
+    assert_contains "allow.sh: 保護対象の一覧が空なら、一覧を作れないことを理由に示す [$kind]" "$(fault_field "$output" reason)" "Cannot build the list of protected paths"
 done
 
 # 判定するパスに ASCII の印字できる文字以外があれば、保護対象に重なるかを確かめられないため refuse にする。
@@ -498,7 +498,7 @@ for kind in dir read write; do
         output=$("$TEST_SHELL" "$FAULT_PLAIN/allow.sh" check "$kind" "$value" --home "$FA" --settings "$FA/.claude/settings.json")
         assert_eq "allow.sh: 判定するパスが ASCII 以外の文字を含めば $kind を refuse にする [$value]" refuse "$(fault_field "$output" result)"
         assert_contains "allow.sh: 判定するパスが ASCII 以外の文字を含めば、確かめられないことを理由に示す [$kind $value]" \
-            "$(fault_field "$output" reason)" "ASCII の印字できる文字以外"
+            "$(fault_field "$output" reason)" "outside printable ASCII"
     done
 done
 
@@ -512,7 +512,7 @@ for kind in dir read write; do
     done
     output=$("$TEST_SHELL" "$FAULT_PLAIN/allow.sh" check "$kind" '~/.ssh ' --home "$FA" --settings "$FA/.claude/settings.json")
     assert_contains "allow.sh: 展開されうる文字か前後の空白を含むパスは、確かめられないことを理由に示す [$kind]" \
-        "$(fault_field "$output" reason)" "展開されうる文字"
+        "$(fault_field "$output" reason)" "a character that could be expanded"
 done
 
 # excludedCommands のパターンに ASCII の印字できる文字以外があれば、どのコマンドかを確かめられないため refuse に
@@ -547,7 +547,7 @@ for kind in dir read write; do
         output=$(SANDBOX_ALLOW_EXTRA_PROTECTED=$extra "$TEST_SHELL" "$FAULT_PLAIN/allow.sh" check "$kind" /opt/zz \
             --home "$home" --settings "$home/.claude/settings.json")
         assert_eq "allow.sh: $label なら $kind を refuse にする" refuse "$(fault_field "$output" result)"
-        assert_contains "allow.sh: $label なら、確かめられないことを理由に示す [$kind]" "$(fault_field "$output" reason)" "ASCII の印字できる文字以外"
+        assert_contains "allow.sh: $label なら、確かめられないことを理由に示す [$kind]" "$(fault_field "$output" reason)" "outside printable ASCII"
     done <<LIST
 ホームが ASCII 以外の文字（NFC の é）を含む|$NFC_AHOME|
 ホームが ASCII 以外の文字（NFD の é）を含む|$NFD_AHOME|
