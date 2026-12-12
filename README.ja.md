@@ -128,6 +128,7 @@ sh install.sh --uninstall                # 解除する
 | [許可フロー](docs/ja/allowance-flow.md) | 許可を追加するときの手順と判定の基準、MCP サーバーの導入、プロファイルの作成と修正 |
 | [アーキテクチャ](docs/ja/architecture.md) | 構成要素、制限の層、処理の流れ、防げないこと |
 | [Claude のルール](rules/sandbox.md) | サンドボックスの中で Claude が従うコマンドの書き方 |
+| [変更の送り方](docs/ja/CONTRIBUTING.md) | PR を出す前に確認すること、題名と本文の書き方 |
 | [リリースの手順](docs/ja/release.md) | ブランチの役割、変更の記録、版を出す手順 |
 
 ## テスト
