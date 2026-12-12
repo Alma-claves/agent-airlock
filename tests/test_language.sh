@@ -9,7 +9,7 @@ done
 
 # 英語の文書に日本語が残っていない。例外は、ルールの見出しと、README の日本語版への案内である。矢印などの記号は、
 # 日本語ではないため対象にしない。
-LANGUAGE_DOCS='README.md CHANGELOG.md docs/release.md docs/sandbox-rules.md'
+LANGUAGE_DOCS='README.md CHANGELOG.md docs/release.md docs/sandbox-rules.md docs/allowance-flow.md'
 for doc in $LANGUAGE_DOCS; do
     assert_empty "$doc: 日本語が残っていない" \
         "$(jq -Rr 'select(test("[\\p{Hiragana}\\p{Katakana}\\p{Han}、。「」『』（）]")) | "\(input_line_number): \(.)"' "$doc" \

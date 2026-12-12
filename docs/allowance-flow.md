@@ -1,262 +1,262 @@
-# 許可フロー
+# Allowance flow
 
-- 対象: Claude Code のセッションのコマンドがサンドボックスで失敗し、設定に値を追加するかを判断する利用者
-- 定めること: 失敗の原因の特定、追加してよいかの判定基準、追加の範囲と手順、サンドボックスの仕組み、MCP サーバーの導入と許可の手順、プロファイルの作成と修正の手順
-- 関連: 今の制限と許可は[サンドボックスのルール](sandbox-rules.md)に、Claude のコマンドの書き方は [Claude のルール](../rules/sandbox.md)に定める
+- For: people using a machine where a command of a Claude Code session failed in the sandbox, who decide whether to add a value to the settings
+- Covers: finding the cause of the failure, the criteria for adding an allowance, the scope and steps, how the sandbox works, the steps for adding and allowing MCP servers, the steps for creating and editing profiles
+- Related: [Sandbox rules](sandbox-rules.md) defines the current restrictions and allowances, and [Rules for Claude](../rules/sandbox.md) defines how Claude writes commands
 
-## 1. 流れ
+## 1. Overview
 
-| # | すること | 参照 |
+| # | What to do | See |
 |---|---|---|
-| 1 | 失敗の原因を特定する | 2 章 |
-| 2 | 追加してよいかを判定する | 3 章 |
-| 3 | 追加の範囲を選ぶ | 4 章 |
-| 4 | 恒久の追加なら、利用者が自分のターミナルで `allow.sh add` を実行する | 5 章 |
+| 1 | Find the cause of the failure | Section 2 |
+| 2 | Check whether the value may be added | Section 3 |
+| 3 | Choose the scope | Section 4 |
+| 4 | For a permanent allowance, run `allow.sh add` in your own terminal | Section 5 |
 
-コマンドが失敗すると、フック `detect-hook.sh` が出力に見えた接続先とパスを取り出し、2 を自動で行う（`allow.sh check`。設定は変更しない）。失敗が起きたセッションでスキル `sandbox-allow` を使うと、1〜3 を Claude が行い、4 で実行するコマンドを示す。
+When a command fails, the hook `detect-hook.sh` takes the hosts and paths seen in the output and does step 2 automatically (`allow.sh check`; the settings are not changed). If you use the `sandbox-allow` skill in the session where the failure happened, Claude does steps 1 to 3 and shows the command to run in step 4.
 
-## 2. 失敗の原因の特定
+## 2. Find the cause of the failure
 
-| 見えるもの | 原因 | 対処 |
+| What you see | Cause | What to do |
 |---|---|---|
-| プロキシの 403（`blocked-by-allowlist`）、接続先を示す `<sandbox_violations>` | 接続先が `sandbox.network.allowedDomains` にない | 接続先を追加する |
-| 書き込みの `Operation not permitted`（Linux では `Read-only file system`） | 書き込み先が許可の範囲にない | 書き込み先を追加する |
-| 読み取りの `Operation not permitted` | 読み取り先が許可の範囲にない | 読み取り先を追加する |
-| Read ツールの `blockReadsOutsideWorkingDirectories` による拒否 | ファイル操作ツールが作業ディレクトリの外を読もうとした | ディレクトリを追加する |
-| `Denied by PermissionRequest hook` | Claude Code が承認プロンプトを出した操作である。多いのは、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）が、作業ディレクトリの外のパスや実行時に決まるパスを含むときと、シェルの解析で追えない形のコマンドである。サンドボックスの中で動くコマンドは、`permissions.allow` に一致しても承認プロンプトが出る。スキルが同梱するスクリプトは、`sh`・`bash`・`python3` のすぐ後に `~/.claude/skills/<名前>/scripts/` の下のパスを書いた単純なコマンドなら、承認プロンプトのフックが許可する。フックには承認プロンプトの理由が渡らないため、重要なパスの `rm` など、ほかの承認プロンプトも同じ表示になる | コマンドを書き直す。ツールのキャッシュの場所が足りないときは、読み書きの場所を追加する。スキルのスクリプトなら、許可される形で呼び直す。書き直せないときは、利用者が `!` で実行する |
-| git の `unable to unlink old` | 保護されたパス（`.claude` の設定、スキル、フック、`.mcp.json`、`.git/hooks`、`.git/config`）である | 許可できない。利用者が自分のターミナルで実行する |
-| `x509: OSStatus -26276`、`SSLCertVerificationError('OSStatus -26276')`（macOS） | 証明書の検証に使う `trustd` への問い合わせが拒否されている | Mach のサービスを追加する。検証は切らない |
-| SSH の git、`gh`、`docker` が動かない | サンドボックスの中では動かないツールである | サンドボックスの外で動かすコマンドとして追加する |
-| 「denied by permission rule」 | サンドボックスではなく `permissions.deny` である | 利用者が `!` で実行する |
-| `Sandbox is required but failed to initialize` | サンドボックスを起動できない | 表示された理由を読んで対処する。許可の問題ではない |
-| MCP のツールが失敗する（サーバーに接続できない、認証が切れている（`! Needs authentication`）、MCP のツールの呼び出しが拒否される） | サンドボックスの失敗ではない。MCP サーバーは Claude Code の外で動くか、Claude Code のプロセスが接続する。拒否は、権限のルールか MCP のフック（`mcp-allow-hook.sh`）である | `allowedDomains` を足しても直らない。`/mcp` と、利用者のターミナルの `claude mcp get <名前>` で状態を見る。認証の切れは `/mcp` で認証し直す。フックの拒否は、7 章の手順でツールの許可か拒否を設定する |
+| A 403 from the proxy (`blocked-by-allowlist`), or `<sandbox_violations>` naming a host | The host is not in `sandbox.network.allowedDomains` | Add the host |
+| `Operation not permitted` on a write (`Read-only file system` on Linux) | The destination is outside the allowed range | Add the destination for writing |
+| `Operation not permitted` on a read | The location is outside the allowed range | Add the location for reading |
+| A denial of the Read tool by `blockReadsOutsideWorkingDirectories` | A file tool tried to read outside the working directory | Add the directory |
+| `Denied by PermissionRequest hook` | Claude Code showed an approval prompt for the operation. Common cases are a command that is not read-only (`sh`, `bash`, `python3`, and so on) containing a path outside the working directory or a path decided at run time, and a command whose form the shell parsing cannot follow. For a command that runs inside the sandbox, an approval prompt appears even if it matches `permissions.allow`. The approval prompt hook allows a script bundled with a skill if the call is a simple command with a path under `~/.claude/skills/<name>/scripts/` right after `sh`, `bash`, or `python3`. The reason for the prompt is not passed to the hook, so other approval prompts, such as for `rm` on an important path, look the same | Rewrite the command. If the cache location of a tool is missing, add the location for reading and writing. For a skill script, call it again in the allowed form. If the command cannot be rewritten, run it yourself with `!` |
+| `unable to unlink old` from git | The path is protected (the settings, skills, and hooks in `.claude`, `.mcp.json`, `.git/hooks`, and `.git/config`) | It cannot be allowed. Run the command in your own terminal |
+| `x509: OSStatus -26276` or `SSLCertVerificationError('OSStatus -26276')` (macOS) | Queries to `trustd`, which is used to verify certificates, are denied | Add the Mach service. Do not turn off verification |
+| git over SSH, `gh`, or `docker` does not work | These tools do not work inside the sandbox | Add the command as one that runs outside the sandbox |
+| "denied by permission rule" | It is `permissions.deny`, not the sandbox | Run it yourself with `!` |
+| `Sandbox is required but failed to initialize` | The sandbox cannot start | Read the reason shown and fix it. This is not a problem of allowances |
+| An MCP tool fails (cannot connect to the server, authentication has expired (`! Needs authentication`), or the call to the MCP tool is denied) | It is not a sandbox failure. An MCP server either runs outside Claude Code or is connected to by the Claude Code process. A denial comes from a permission rule or the MCP hook (`mcp-allow-hook.sh`) | Adding to `allowedDomains` does not fix it. Check the state with `/mcp` and with `claude mcp get <name>` in your own terminal. If authentication has expired, authenticate again in `/mcp`. For a denial by the hook, allow or deny the tool with the steps in section 7 |
 
-パイプ、リダイレクト、`&&` などを含むコマンドは、サンドボックスの外で動くコマンドの指定に一致せず、サンドボックスの中で動く。先に、ツールを単独で実行して確かめる。
+A command that contains a pipe, a redirect, `&&`, and so on does not match the list of commands that run outside the sandbox, so it runs inside. First run the tool on its own to check.
 
-## 3. 追加してよいかの判定基準
+## 3. Criteria for adding an allowance
 
-`allow.sh` は、設定に追加する値を次の基準で判定する。
+`allow.sh` checks a value to be added to the settings by the following criteria.
 
-| 判定 | `allow.sh add` の動作 |
+| Result | What `allow.sh add` does |
 |---|---|
-| `refuse` | 設定ファイルに書き込まない |
-| `confirm` | 利用者が `--yes` を指定したときだけ書き込む |
-| `ok` | 設定ファイルに書き込む |
+| `refuse` | Does not write to the settings file |
+| `confirm` | Writes only when you specify `--yes` |
+| `ok` | Writes to the settings file |
 
-設定項目ごとの判定は次のとおりである。同じ設定項目の中では、上の行から順に照合する。
+The results for each setting are as follows. Within the same setting, the rows are matched from the top.
 
-| 設定項目 | 追加する値 | 判定 |
+| Setting | Value to add | Result |
 |---|---|---|
-| `sandbox.filesystem.allowRead`・`allowWrite` | 保護対象のパスの中か、それを含むパス。ホームディレクトリとその親。ワイルドカードや `..` を含むパス。保護対象に重なるかを確かめられないパス（この章の末尾の一覧。ASCII 以外の文字を含むパスなど） | `refuse` |
-| `sandbox.filesystem.allowRead`・`allowWrite` | 上記以外 | `ok` |
-| `permissions.additionalDirectories` | 保護対象のパスの中か、それを含むパス。ホームディレクトリとその親。ワイルドカードや `..` を含むパス。保護対象に重なるかを確かめられないパス（この章の末尾の一覧。ASCII 以外の文字を含むパスなど） | `refuse` |
-| `permissions.additionalDirectories` | 上記以外 | `confirm` |
-| `sandbox.network.allowedDomains` | `*` だけのもの、`*.` のあとにドットのないもの、IP アドレス、`localhost` とそのサブドメイン、スキームやポートを含むもの | `refuse` |
-| `sandbox.network.allowedDomains` | `*.` で始まるもの | `confirm` |
-| `sandbox.network.allowedDomains` | 上記以外 | `ok` |
-| `sandbox.excludedCommands` | `*` だけのもの、シェルやインタープリタなど任意の処理を実行できるコマンドで始まるもの、引用符や記号を含むもの。ASCII の印字できる文字以外の文字を含むもの（macOS は `ſ` を `s` と同じ名前として扱うため、`ſh` が `sh` を指しうる） | `refuse` |
-| `sandbox.excludedCommands` | `--deny` を指定していないもの。`--deny` か `--allow` の規則に ASCII の印字できる文字以外の文字があるもの（Claude Code が実際のコマンドに一致させるかを確かめられない）。`--allow` の規則が、外に出すコマンドの操作でないもの（`terraform *` に `Bash(rm *)` を添えるなど）。どれも `add` のときだけ判定する | `refuse` |
-| `sandbox.excludedCommands` | 上記以外。サンドボックスの外で動くコマンドには、ファイルと通信の制限がかからない。引数で接続先を変えられるツール（`curl` など）や、ほかのプログラムを起動できるツール（`vim`、`tar` など）は一覧にしきれないため、すべて利用者の確認を求める | `confirm` |
-| `sandbox.network.allowMachLookup` | ワイルドカードを含むもの、ドットのないもの | `refuse` |
-| `sandbox.network.allowMachLookup` | 上記以外 | `confirm` |
+| `sandbox.filesystem.allowRead`, `allowWrite` | A path inside a protected path, or one that contains it. The home directory and its parents. A path with a wildcard or `..`. A path whose overlap with a protected path cannot be ruled out (the list at the end of this section; for example, a path with non-ASCII characters) | `refuse` |
+| `sandbox.filesystem.allowRead`, `allowWrite` | Anything else | `ok` |
+| `permissions.additionalDirectories` | A path inside a protected path, or one that contains it. The home directory and its parents. A path with a wildcard or `..`. A path whose overlap with a protected path cannot be ruled out (the list at the end of this section; for example, a path with non-ASCII characters) | `refuse` |
+| `permissions.additionalDirectories` | Anything else | `confirm` |
+| `sandbox.network.allowedDomains` | `*` alone, `*.` followed by a name without a dot, an IP address, `localhost` and its subdomains, and anything with a scheme or a port | `refuse` |
+| `sandbox.network.allowedDomains` | A value starting with `*.` | `confirm` |
+| `sandbox.network.allowedDomains` | Anything else | `ok` |
+| `sandbox.excludedCommands` | `*` alone, a pattern starting with a command that can run anything, such as a shell or an interpreter, and a pattern with quotes or symbols. A pattern with characters outside printable ASCII (macOS treats `ſ` as the same name as `s`, so `ſh` can mean `sh`) | `refuse` |
+| `sandbox.excludedCommands` | A value given without `--deny`. A value whose `--deny` or `--allow` rule has characters outside printable ASCII (it cannot be verified that Claude Code matches it to the actual command). A value whose `--allow` rule is not an operation of the command that runs outside (such as `Bash(rm *)` given with `terraform *`). All of these are checked only on `add` | `refuse` |
+| `sandbox.excludedCommands` | Anything else. No file or network limits apply to a command that runs outside the sandbox. Tools whose arguments can change the host (`curl` and so on) and tools that can start other programs (`vim`, `tar`, and so on) cannot all be listed, so confirmation is always required | `confirm` |
+| `sandbox.network.allowMachLookup` | A value with a wildcard or without a dot | `refuse` |
+| `sandbox.network.allowMachLookup` | Anything else | `confirm` |
 
-保護対象のパスは次のとおりである。パスは ASCII の英字の大文字と小文字を区別せずに比較し、シンボリックリンクの実体も照合する。ASCII 以外の大文字と小文字（`É` と `é` など）と Unicode の正規化の違い（NFC と NFD）はそろえないため、ASCII 以外の文字を含むパスは、この章の末尾の「確かめられないもの」の一覧のとおり `refuse` にする（理由は `skills/sandbox-allow/scripts/lib.sh` の `sa_lower` の説明が正とする）。
+The protected paths are as follows. Paths are compared without distinguishing upper and lower case for ASCII letters, and the real paths of symlinks are also compared. Differences in case outside ASCII (such as `É` and `é`) and in Unicode normalization (NFC and NFD) are not unified, so a path with non-ASCII characters is `refuse`, as described in the list "What cannot be verified" at the end of this section (the description of `sa_lower` in `skills/sandbox-allow/scripts/lib.sh` is the source of truth for the reason).
 
-| 分類 | パス |
+| Category | Paths |
 |---|---|
-| 認証情報 | `~/.ssh`、`~/.gnupg`、`~/.aws`、`~/.azure`、`~/.config/gcloud`、`~/.config/gh`、`~/.config/op`、`~/.docker`、`~/.kube`、`~/.netrc`、`~/.npmrc`、`~/.pypirc`、`~/.git-credentials`、`~/.okta`、`~/.vault-token`、`~/.terraformrc`、`~/.terraform.d/credentials.tfrc.json`、`~/Library/Keychains` |
-| 起動時に実行されるファイル | シェルの起動ファイル（`~/.zshrc`、`~/.bashrc`、`~/.profile` など）、`~/Library/LaunchAgents`、`~/.config/autostart`、`~/.config/systemd` |
-| Claude Code の設定 | `~/.claude`、`~/.claude.json` |
+| Credentials | `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.config/gh`, `~/.config/op`, `~/.docker`, `~/.kube`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.okta`, `~/.vault-token`, `~/.terraformrc`, `~/.terraform.d/credentials.tfrc.json`, `~/Library/Keychains` |
+| Files that run at startup | Shell startup files (`~/.zshrc`, `~/.bashrc`, `~/.profile`, and so on), `~/Library/LaunchAgents`, `~/.config/autostart`, `~/.config/systemd` |
+| Claude Code settings | `~/.claude`, `~/.claude.json` |
 
-環境変数 `SANDBOX_ALLOW_EXTRA_PROTECTED` に、ホームからの相対パスを「:」で区切って指定すると、保護対象に追加できる。
+You can add protected paths by setting the environment variable `SANDBOX_ALLOW_EXTRA_PROTECTED` to paths relative to the home directory, separated by ":".
 
-確かめられないもの: パス（`allowRead`・`allowWrite`・`additionalDirectories`）は、次のときに、保護対象に重なるかを確かめられないものとして `refuse` にする。
+What cannot be verified: a path (`allowRead`, `allowWrite`, or `additionalDirectories`) is `refuse` in the following cases, because it cannot be verified whether it overlaps a protected path.
 
-- 判定するパス（シンボリックリンクの解決の前と後）に、ASCII の印字できる文字（空白から `~` まで）以外の文字がある。日本語のフォルダ名を含むパスも `refuse` にする。macOS は `ſ`（U+017F）を `s` と同じ名前として扱うため、ASCII だけの比べでは保護対象に重なるかを確かめられない
-- 保護対象のパス（ホームディレクトリとその実体、追加した保護対象、それらのシンボリックリンクの実体）に、ASCII の印字できる文字以外の文字がある
-- 判定するパスが、展開されうる文字（`$`、`%`、`` ` ``、`\`）を含むか、前後に空白がある。Claude Code がこれらを展開するか、空白を削るかを確かめていないためである（承認プロンプトのフックと同じ扱い）
-- 保護対象の一覧を、1 つでも作れない（シンボリックリンクを解決できないなど）
-- ホームディレクトリか、判定するパスのシンボリックリンクを解決できない。検索の権限がないディレクトリの下にあり、リンクかどうかを確かめられないときも含む
+- The path being checked (before or after resolving symlinks) has a character outside printable ASCII (space to `~`). A path that contains a folder name in Japanese, for example, is also `refuse`. macOS treats `ſ` (U+017F) as the same name as `s`, so a comparison of ASCII alone cannot verify whether the path overlaps a protected path
+- A protected path (the home directory and its real path, the protected paths you added, and the real paths of their symlinks) has a character outside printable ASCII
+- The path being checked has a character that could be expanded (`$`, `%`, `` ` ``, `\`), or has spaces at the beginning or the end. It has not been verified whether Claude Code expands these characters or removes the spaces (the approval prompt hook treats them the same way)
+- Any entry of the list of protected paths cannot be built (for example, a symlink cannot be resolved)
+- A symlink of the home directory or of the path being checked cannot be resolved. This includes a path under a directory without search permission, where it cannot be determined whether it is a link
 
-パスに限らず、すべての種類（接続先、`excludedCommands`、Mach のサービスを含む）で、判定に使う処理が途中で失敗したときは `refuse` にする。`add` が書き込むのは、判定した値そのもの（接続先は小文字にし、パス以外は前後の空白を除いたもの）である。
+For every kind, not only paths (including hosts, `excludedCommands`, and Mach services), the result is `refuse` when a step of the check fails partway. What `add` writes is exactly the value that was checked (a host is converted to lower case, and values other than paths have surrounding spaces removed).
 
-## 4. 追加の範囲の選択
+## 4. Choose the scope
 
-最も狭い範囲から選ぶ。
+Choose from the narrowest scope.
 
-| 範囲 | 使うとき | 方法 | 残るもの |
+| Scope | When to use | How | What remains |
 |---|---|---|---|
-| そのコマンド 1 回 | 1 回だけ使う接続先やパス | 利用者が、そのコマンドを `!` で 1 回実行する | 何も残らない |
-| そのセッション | その日だけ繰り返し使うフォルダ | 利用者が `/add-dir <パス>` を実行する | セッションを終えると消える。`/add-dir` が local settings に保存したときは、`.claude/settings.local.json` に残る |
-| 恒久 | 同じ原因で 2 回以上失敗した、今後も必要である | 5 章の手順 | `~/.claude/settings.json` に残る |
+| That one command | A host or path used only once | Run the command once yourself with `!` | Nothing |
+| That session | A folder used repeatedly on that day only | Run `/add-dir <path>` yourself | Nothing after the session ends. If `/add-dir` saved it to the local settings, it remains in `.claude/settings.local.json` |
+| Permanent | The same cause has failed two or more times and the value will be needed from now on | The steps in section 5 | It remains in `~/.claude/settings.json` |
 
-`sandbox.network.strictAllowlist` を有効にしているため、許可の一覧にない接続先は、確認なしで拒否される。auto mode で Claude がコマンドに接続先を付けて一覧の外へ接続する方法も使えない。接続先を一時的に使うときは、利用者が `!` で実行する。
+Because `sandbox.network.strictAllowlist` is enabled, hosts not in the list of allowed hosts are denied without asking. In auto mode, Claude also cannot attach a host to a command to connect outside the list. To use a host temporarily, run the command yourself with `!`.
 
-承認プロンプトの「Yes, and don't ask again」は使わない。規則が `.claude/settings.local.json` に保存され、設定が複数の場所に分かれる。
+Do not use "Yes, and don't ask again" in an approval prompt. It saves a rule to `.claude/settings.local.json`, and the settings become split across places.
 
-`/add-dir` で追加したディレクトリには、サンドボックスの中のコマンドからも書き込める。読むだけでよいものは `read` で追加する。
+Commands inside the sandbox can also write to a directory added with `/add-dir`. If reading is enough, add it with `read`.
 
-## 5. 恒久の追加の手順
+## 5. Add a permanent allowance
 
-自分のターミナルで実行する。Claude Code のセッションからは設定ファイルに書き込めない。
+Run these in your own terminal. The settings file cannot be written from a Claude Code session.
 
 ```bash
 A=~/.claude/skills/sandbox-allow/scripts/allow.sh
 sh "$A" check domain downloads.example.com
-sh "$A" add domain downloads.example.com --reason "使い道" --dry-run
-sh "$A" add domain downloads.example.com --reason "使い道"
+sh "$A" add domain downloads.example.com --reason "what it is for" --dry-run
+sh "$A" add domain downloads.example.com --reason "what it is for"
 ```
 
-`add` は、判定のあとに次のことを行う。
+After the check, `add` does the following.
 
-1. 日付つきのバックアップ（`~/.claude/settings.json.bak-YYYYMMDD`）を作る。同じ日のバックアップは上書きしない
-2. 一時ファイルに書いてから置き換える
-3. 書き込んだ内容を検証し、壊れていれば元に戻す
-4. 変更を `~/.claude/sandbox-allow.log` に記録する。記録先は環境変数 `SANDBOX_ALLOW_LOG` で変更できる
+1. Makes a dated backup (`~/.claude/settings.json.bak-YYYYMMDD`). It does not overwrite a backup of the same day
+2. Writes to a temporary file, then replaces the original
+3. Verifies what was written, and restores the original if it is broken
+4. Records the change in `~/.claude/sandbox-allow.log`. You can change the location with the environment variable `SANDBOX_ALLOW_LOG`
 
-種類ごとの指定は次のとおりである。
+The kinds are specified as follows.
 
-| 種類 | 設定項目 | 例 |
+| Kind | Setting | Example |
 |---|---|---|
-| `domain` | `sandbox.network.allowedDomains` | `add domain downloads.example.com --reason "使い道"` |
-| `read` | `sandbox.filesystem.allowRead` | `add read ~/.cache/example --reason "使い道"` |
-| `write` | `sandbox.filesystem.allowWrite` | `add write ~/.cache/example --reason "使い道"` |
-| `dir` | `permissions.additionalDirectories` | `add dir ~/work/shared --reason "使い道" --yes` |
-| `exclude` | `sandbox.excludedCommands` | `add exclude 'example-cli *' --reason "使い道" --deny 'example-cli deploy *' --allow 'example-cli status *' --yes` |
-| `machlookup` | `sandbox.network.allowMachLookup` | `add machlookup com.apple.trustd.agent --reason "使い道" --yes` |
-| `mcpallow` | `permissions.allow` の MCP のツール | `add mcpallow mcp__example__get_item --reason "使い道" --yes` |
-| `mcpdeny` | `permissions.deny` の MCP のツール | `add mcpdeny mcp__example__create_item --reason "使い道"` |
-| `mcpserver` | `allowedMcpServers`（`{"serverUrl": URL}` の形で足す） | `check mcpserver https://mcp.example.com/mcp` で判定の理由を読んでから `add` する（7.3） |
+| `domain` | `sandbox.network.allowedDomains` | `add domain downloads.example.com --reason "what it is for"` |
+| `read` | `sandbox.filesystem.allowRead` | `add read ~/.cache/example --reason "what it is for"` |
+| `write` | `sandbox.filesystem.allowWrite` | `add write ~/.cache/example --reason "what it is for"` |
+| `dir` | `permissions.additionalDirectories` | `add dir ~/work/shared --reason "what it is for" --yes` |
+| `exclude` | `sandbox.excludedCommands` | `add exclude 'example-cli *' --reason "what it is for" --deny 'example-cli deploy *' --allow 'example-cli status *' --yes` |
+| `machlookup` | `sandbox.network.allowMachLookup` | `add machlookup com.apple.trustd.agent --reason "what it is for" --yes` |
+| `mcpallow` | MCP tools in `permissions.allow` | `add mcpallow mcp__example__get_item --reason "what it is for" --yes` |
+| `mcpdeny` | MCP tools in `permissions.deny` | `add mcpdeny mcp__example__create_item --reason "what it is for"` |
+| `mcpserver` | `allowedMcpServers` (added in the form `{"serverUrl": URL}`) | Read the reason from `check mcpserver https://mcp.example.com/mcp`, then `add` (7.3) |
 
-MCP の 3 つの種類の判定は次のとおりである。`mcpallow` と `mcpdeny` は、`mcp__` で始まらない値、`mcp__*`、`mcp__<サーバー>` だけの値、ツールの名前の途中のワイルドカード、括弧、空白や制御文字を含む値は `refuse` にする。サーバーとツールの名前に使えるのは、英数字と `_` `.` `-` だけである。`mcp-allow-hook.sh` が数えない形を足させないためである。
+The results for the three MCP kinds are as follows. `mcpallow` and `mcpdeny` are `refuse` for a value that does not start with `mcp__`, for `mcp__*`, for `mcp__<server>` alone, and for a value with a wildcard inside the tool name, parentheses, spaces, or control characters. The names of servers and tools can use only letters, digits, `_`, `.`, and `-`. This keeps out forms that `mcp-allow-hook.sh` does not count.
 
-| 種類 | 値 | 判定 |
+| Kind | Value | Result |
 |---|---|---|
-| `mcpallow` | 同じ名前が `permissions.deny` にある | `refuse`（deny が先に評価され、allow に足しても通らない） |
-| `mcpallow` | `mcp__<サーバー>__<ツール>` | `confirm`（外の状態を変えないツールであることを `/mcp` の説明で確かめてから足す） |
-| `mcpallow` | `mcp__<サーバー>__*` | `confirm`（サーバーがあとで足した書き込みのツールも通る。7.4 のとおり、書き込みのツールがないと確かめたサーバーに限る） |
-| `mcpdeny` | `mcp__<サーバー>__<ツール>` | `ok`（狭める側の変更である） |
-| `mcpdeny` | `mcp__<サーバー>__*` | `refuse`（allow に挙げた読み取りのツールも拒否される） |
-| `mcpserver` | `https://` で始まらない URL、ホストが空か `*` だけの URL、先頭の `*.` とポートを除いた名前にドットのないホスト（`*.com`、`*.*` などのトップレベルドメイン全体かすべてのホストに当たるもの）、`@` を含むホスト、空白や記号、ASCII 以外の文字を含む URL | `refuse` |
-| `mcpserver` | 上記以外 | `confirm`（`allowedMcpServers` がないか空なら、足すとほかのすべてのサーバーに接続できなくなる。`*` を含む URL は、一致する範囲を示す） |
+| `mcpallow` | The same name is in `permissions.deny` | `refuse` (deny is evaluated first, so adding it to allow has no effect) |
+| `mcpallow` | `mcp__<server>__<tool>` | `confirm` (before adding it, check the description in `/mcp` to be sure the tool does not change external state) |
+| `mcpallow` | `mcp__<server>__*` | `confirm` (it also lets through write tools that the server adds later. As described in 7.4, use it only for a server you have verified has no write tools) |
+| `mcpdeny` | `mcp__<server>__<tool>` | `ok` (the change narrows access) |
+| `mcpdeny` | `mcp__<server>__*` | `refuse` (it would also deny the read tools listed in allow) |
+| `mcpserver` | A URL that does not start with `https://`, a URL whose host is empty or only `*`, a host whose name has no dot after removing the leading `*.` and the port (`*.com`, `*.*`, and others that match a whole top-level domain or every host), a host with `@`, and a URL with spaces, symbols, or non-ASCII characters | `refuse` |
+| `mcpserver` | Anything else | `confirm` (if `allowedMcpServers` is missing or empty, adding one makes every other server unable to connect. For a URL with `*`, the matching range is shown) |
 
-`mcpserver` は、stdio のサーバー（`serverCommand`）を扱わない。コマンドと引数の完全な一致を、1 つの引数で安全に受け取れないためである。stdio のサーバーは、利用者が設定ファイルに直接書く（7.3）。`http://` の URL は、`localhost` を含めて `refuse` にする。通信が暗号化されず、`localhost` で待ち受けるサーバーは、マシンのほかのプログラムが同じポートで待ち受けうるためである。
+`mcpserver` does not handle stdio servers (`serverCommand`), because an exact match of a command and its arguments cannot be received safely in one argument. You write a stdio server directly in the settings file (7.3). An `http://` URL is `refuse`, including for `localhost`. The communication is not encrypted, and another program on the machine could listen on the same port as a server listening on `localhost`.
 
-`exclude` の `--deny` は `permissions.deny` に、`--allow` は `permissions.allow` に、`Bash(...)` の規則として追加する。`git -C <パス> push` のように前に引数を挟んだ形は `Bash(git push *)` に一致しないため、`git` の操作を禁止するときは `git * push *` の形もあわせて指定する。
+For `exclude`, `--deny` is added to `permissions.deny` and `--allow` to `permissions.allow`, as `Bash(...)` rules. A form with arguments in front, such as `git -C <path> push`, does not match `Bash(git push *)`, so when denying a `git` operation, also specify the form `git * push *`.
 
-追加のあと、失敗したコマンドを実行し直す。適用されないときはセッションを開き直し、`/sandbox` の Config のタブで設定を確かめる。
+After adding, run the failed command again. If the change has no effect, reopen the session and check the settings in the Config tab of `/sandbox`.
 
-## 6. サンドボックスの仕組み
+## 6. How the sandbox works
 
-### 6.1 権限のルールとの違い
+### 6.1 Difference from permission rules
 
-| 観点 | 権限のルール（`permissions.allow`・`deny`） | サンドボックス |
+| Aspect | Permission rules (`permissions.allow`, `deny`) | Sandbox |
 |---|---|---|
-| 判定の時点 | コマンドを実行する前 | コマンドを実行している間 |
-| 判定するもの | Claude Code | OS のカーネル |
-| 見ているもの | コマンドの文字列 | プロセスのファイル操作と通信 |
-| 対象 | Bash、Read、Edit、WebFetch、MCP などのツール | Bash のコマンドと、それが起動した子プロセス |
+| When it decides | Before the command runs | While the command runs |
+| What decides | Claude Code | The OS kernel |
+| What it looks at | The text of the command | File operations and communication of the process |
+| What it covers | Tools such as Bash, Read, Edit, WebFetch, and MCP | Bash commands and the child processes they start |
 
-### 6.2 OS ごとの実装
+### 6.2 Implementation by OS
 
-| OS | 仕組み | 拒否されたときの表示 |
+| OS | Mechanism | What is shown on denial |
 |---|---|---|
-| macOS | Seatbelt。コマンドごとにプロファイルを作って起動する | `Operation not permitted` |
-| Linux、WSL2 | bubblewrap。`bubblewrap` と `socat` の導入が必要である | `Read-only file system` など |
-| Windows（WSL2 以外） | サンドボックスを使えない | なし |
+| macOS | Seatbelt. A profile is made for each command when it starts | `Operation not permitted` |
+| Linux, WSL2 | bubblewrap. `bubblewrap` and `socat` must be installed | `Read-only file system` and so on |
+| Windows (other than WSL2) | The sandbox is not available | None |
 
-### 6.3 通信の制限
+### 6.3 Network limits
 
-OS のサンドボックスがプロキシ以外への接続を禁止し、プロキシが接続先のホスト名を `sandbox.network.allowedDomains` と照合する。プロキシの環境変数を読まないツールは、許可した接続先にも接続できない。
+The OS sandbox forbids connections to anything but the proxy, and the proxy compares the host name with `sandbox.network.allowedDomains`. A tool that does not read the proxy environment variables cannot connect even to an allowed host.
 
-### 6.4 サンドボックスの対象外のもの
+### 6.4 What the sandbox does not cover
 
-| 対象 | 扱い |
+| Subject | How it is handled |
 |---|---|
-| `sandbox.excludedCommands` のコマンド | ファイルと通信の制限なしで動く。操作は `permissions.allow` か `permissions.deny` で定める。`permissions.allow` に一致すれば、作業ディレクトリの外のパスを含んでも承認プロンプトが出ない。サンドボックスの中で動く、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）は、`permissions.allow` に一致しても外のパスで承認プロンプトが出る。読み取りだけのコマンド（`cat`、`ls` など）は、サンドボックスで読める場所なら承認プロンプトなしで通り、読めない場所なら承認プロンプトが出る（2026-11-28 に確かめたのは、除外コマンドが外のパスで承認プロンプトが出ないこと（`git fetch <外のパス>`・`./gradlew -D...=/opt/...`）と、読み取りだけではないコマンドが外のパスで承認プロンプトが出ること（`sh <~/.claude/skills の下のスクリプト>`）の 2 つで、読み取りだけのコマンド（`cat`、`ls`）の扱いは確かめていない） |
-| Claude のファイル操作ツール | 権限のルールと、`permissions.blockReadsOutsideWorkingDirectories`・`permissions.blockWritesOutsideWorkingDirectories` で制限する |
-| stdio の MCP サーバー | 利用者のマシンで、Claude Code の外のプロセスとして、ファイルと通信の制限なしに動く。導入は、`sandbox.excludedCommands` にコマンドを加えるのと同じ基準で判断する（7 章） |
-| HTTP などの遠隔の MCP サーバー | 利用者のマシンでは何も実行しない。接続するのは Claude Code のプロセスであり、`sandbox.network.allowedDomains` に接続先を加えても、接続は直らない。ツールは、権限のルールと MCP のフック（`mcp-allow-hook.sh`）で許可と拒否を設定し、サーバーの側の設定で狭める（7 章） |
-| フック | サンドボックスの外で動く |
-| 設定ファイルを読めないとき | サンドボックスの設定が読み込まれない。設定ファイルは `allow.sh` などで検証しながら変更する |
+| Commands in `sandbox.excludedCommands` | They run without file or network limits. `permissions.allow` or `permissions.deny` defines each operation. If the command matches `permissions.allow`, no approval prompt appears even when it contains a path outside the working directory. A command that runs inside the sandbox and is not read-only (`sh`, `bash`, `python3`, and so on) causes an approval prompt for an outside path even if it matches `permissions.allow`. A read-only command (`cat`, `ls`, and so on) goes through without an approval prompt if the location is readable in the sandbox, and causes an approval prompt if it is not (what was verified on 2026-11-28 is two things: that an excluded command causes no approval prompt for an outside path (`git fetch <outside path>`, `./gradlew -D...=/opt/...`), and that a command that is not read-only causes an approval prompt for an outside path (`sh <script under ~/.claude/skills>`). How read-only commands (`cat`, `ls`) are handled has not been verified) |
+| The file tools of Claude | Limited by permission rules and by `permissions.blockReadsOutsideWorkingDirectories` and `permissions.blockWritesOutsideWorkingDirectories` |
+| stdio MCP servers | They run on your machine as processes outside Claude Code, without file or network limits. Decide whether to add one by the same criteria as adding a command to `sandbox.excludedCommands` (section 7) |
+| Remote MCP servers, such as HTTP | They run nothing on your machine. The Claude Code process makes the connection, so adding the host to `sandbox.network.allowedDomains` does not fix a connection. For the tools, set what to allow and deny with permission rules and the MCP hook (`mcp-allow-hook.sh`), and narrow them with the settings on the server side (section 7) |
+| Hooks | They run outside the sandbox |
+| When the settings file cannot be read | The sandbox settings are not loaded. Change the settings file with a tool that verifies it, such as `allow.sh` |
 
-## 7. MCP サーバーの導入と許可
+## 7. Add and allow MCP servers
 
-MCP サーバーは OS のサンドボックスの外で動く。stdio のサーバーは利用者の権限で動き、遠隔のサーバーのツールは、そのサービスの状態を変えうる。標準の設定のフック `mcp-allow-hook.sh` は、ユーザー設定か管理設定の `permissions.allow` に挙がっていない MCP のツールの呼び出しを拒否する。このため、MCP サーバーを使うには、利用者がツールの許可か拒否を 1 つずつ設定する。ツールの許可と拒否と、接続してよい遠隔のサーバーは、自分のターミナルで `allow.sh add` の `mcpallow`・`mcpdeny`・`mcpserver` を実行して足す（判定の基準は 5 章）。手で書き換えると、判定、バックアップ、記録を通らず、JSON を壊すと、フックが判定できずに MCP のツールがすべて拒否される。stdio のサーバーだけは、`allow.sh` が扱わないため、利用者が設定ファイルに直接書く。
+MCP servers run outside the OS sandbox. A stdio server runs with your permissions, and the tools of a remote server can change the state of its service. The hook `mcp-allow-hook.sh` in the base settings blocks calls to MCP tools that are not listed in `permissions.allow` of the user settings or managed settings. To use an MCP server, you therefore allow or deny its tools one by one. To allow or deny tools, and to add remote servers you may connect to, run `allow.sh add` with `mcpallow`, `mcpdeny`, or `mcpserver` in your own terminal (the criteria are in section 5). Editing by hand skips the check, the backup, and the log, and if you break the JSON, the hook cannot decide and all MCP tools are blocked. Only stdio servers are written directly in the settings file, because `allow.sh` does not handle them.
 
-スキル `mcp-onboard` は、7.1 の 1〜3 を 1 つの流れにまとめた手順である。Claude が導入の前の信頼のレビュー（7.6）を行い、利用者がサーバーの追加と認証を行う。そのあとは、ツールの許可と拒否を前もって設定せずに使い始め、フックに拒否されたツールだけ、利用者が許可か拒否を設定する（7.4 の基本の流れ）。利用者がまとめて設定したいと選んだときだけ、Claude が許可と拒否の一覧を作り、利用者が一覧を書き込む（同梱の `apply-list.sh`）。スキルの手順では設定を変えず、`allowedMcpServers` を提案しない。7.3 の `allowedMcpServers` は、利用者が自分で決めて足す。
+The `mcp-onboard` skill combines steps 1 to 3 of 7.1 into one flow. Claude does the trust review before the server is added (7.6), and you add the server and authenticate. After that, you start using the tools without allowing or denying them in advance, and allow or deny only the tools that the hook blocks (the basic flow in 7.4). Only if you choose to set them all at once does Claude make a list of what to allow and deny, which you then write to the settings (with the bundled `apply-list.sh`). The steps of the skill do not change the settings, and the skill does not suggest `allowedMcpServers`. You decide on and add the `allowedMcpServers` of 7.3 yourself.
 
-### 7.1 流れ
+### 7.1 Overview
 
-| # | すること | 参照 |
+| # | What to do | See |
 |---|---|---|
-| 1 | 導入の前に、サーバーを信頼してよいかを見直し、サーバーの側で狭められるかを確かめる | 7.6、7.2 |
-| 2 | 利用者のターミナルでサーバーを加え、接続してよいサーバーを `allowedMcpServers` に挙げる | 7.3 |
-| 3 | ツールを使い始め、フックに拒否されたツールを、読み取りなら allow に、外の状態を変えるなら deny に、1 つずつ足す。前もってまとめて足したいときは、`/mcp` の一覧かスキル `mcp-onboard` の一覧と `apply-list.sh` で足す | 7.4 |
-| 4 | 使わなくなったら、サーバーを外し、サービスの側で認可を取り消す | 7.5 |
+| 1 | Before adding the server, review whether it can be trusted, and check whether it can be narrowed on the server side | 7.6, 7.2 |
+| 2 | Add the server in your own terminal, and list the servers you may connect to in `allowedMcpServers` | 7.3 |
+| 3 | Start using the tools. Add each tool the hook blocks, one by one: to allow if it reads, to deny if it changes external state. To add them all at once in advance, use the list in `/mcp`, or the list from the `mcp-onboard` skill with `apply-list.sh` | 7.4 |
+| 4 | When you no longer use the server, remove it and revoke the authorization on the service side | 7.5 |
 
-### 7.2 サーバーの側の設定
+### 7.2 Settings on the server side
 
-サーバーの側の設定は、Claude Code のどの設定よりも強い層である。Claude Code の設定を誤っても、サーバーが受け付けない操作は実行されない。導入の前に、サービスの管理者に次を確かめる。
+The settings on the server side are a stronger layer than any setting of Claude Code. Even if a Claude Code setting is wrong, an operation the server does not accept is not carried out. Before adding the server, check the following with the administrator of the service.
 
-| 確かめること | 理由 |
+| What to check | Reason |
 |---|---|
-| 読み取りだけの設定（書き込みのツールを一覧に出さない、呼び出しを拒否する設定）があるか。書き込みが要らないなら、有効のままにしてもらう | 書き込みのツールがなければ、権限のルールで許可と拒否を誤っても外の状態は変わらない |
-| OAuth のスコープを読み取りに絞れるか。絞れるなら、読み取りのスコープだけで認可する | トークンが漏れても、書き込みに使えない |
-| ツールが、認証した利用者の権限で動くか | 共有の鍵で動くサーバーは、利用者が見られないものまで読み書きしうる |
+| Whether there is a read-only setting (one that leaves write tools out of the list or denies calls to them). If you do not need to write, have it kept on | Without write tools, external state does not change even if you allow or deny the wrong tool in the permission rules |
+| Whether the OAuth scopes can be limited to reading. If so, authorize only the read scopes | Even if the token leaks, it cannot be used to write |
+| Whether the tools act with the permissions of the authenticated user | A server that acts with a shared key may read and write even what you cannot see |
 
-### 7.3 接続してよいサーバー
+### 7.3 Servers you may connect to
 
-ユーザー設定の `allowedMcpServers` に、接続してよいサーバーを挙げる。挙げると、ほかのサーバーには接続できなくなる。今使っているサーバーをすべて挙げる。1 つ目を足す前に、ほかに使っているサーバーを確かめる（`allow.sh` の判定の理由も、配列がないか空なら、このことを示す）。
+List the servers you may connect to in `allowedMcpServers` of the user settings. Once you list any, the others can no longer be connected to. List every server you use now. Before adding the first one, check which other servers you use (the reason from `allow.sh` also says so when the array is missing or empty).
 
-| 方式 | 挙げ方 | 例 |
+| Type | How to list it | Example |
 |---|---|---|
-| 遠隔（HTTP など） | `allow.sh add mcpserver` で、`https://` の URL を足す。`{"serverUrl": URL}` の形で書き込まれる。`*` を使える。足す前に、表の後の 2 段の手順で判定の理由を読む | 表の後の手順 |
-| stdio | `allow.sh` は扱わない。利用者が設定ファイルに直接、`serverCommand` に起動するコマンドと引数を書く。完全に一致するものだけに接続する。書いたあと、`jq . ~/.claude/settings.json` で JSON として読めることを確かめる | `{ "serverCommand": ["npx", "-y", "example-mcp"] }` |
+| Remote (HTTP and so on) | Add the `https://` URL with `allow.sh add mcpserver`. It is written in the form `{"serverUrl": URL}`. `*` can be used. Before adding it, read the reason with the two steps after this table | The steps after the table |
+| stdio | `allow.sh` does not handle it. Write the command to start and its arguments directly in the settings file, in `serverCommand`. Only an exact match is connected to. After writing it, check with `jq . ~/.claude/settings.json` that the file can be read as JSON | `{ "serverCommand": ["npx", "-y", "example-mcp"] }` |
 
-遠隔のサーバーは、次の 2 段で足す。判定の理由は設定の状態で変わり、`allowedMcpServers` がないか空なら、1 件目を足すとほかのすべてのサーバーに接続できなくなる。このことを、足す前に知るためである。
+Add a remote server in the following two steps. The reason depends on the state of the settings, and if `allowedMcpServers` is missing or empty, adding the first one makes every other server unable to connect. The steps let you know this before adding it.
 
-1. 判定の理由を読む
+1. Read the reason
 
    ```bash
    sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check mcpserver https://mcp.example.com/mcp
    ```
 
-2. 理由を読んで足すと決めたら、出力の `command` の行のコマンドを、`<使い道>` を埋めて実行する。判定が `confirm` なので、このコマンドには `--yes` が付いている
+2. If you decide to add it after reading the reason, fill in `<reason>` in the command on the `command` line of the output and run it. The result is `confirm`, so this command includes `--yes`
 
-`serverName`（利用者が付けた名前）では挙げない。名前は導入のときに自由に付けられ、公式の文書（managed-mcp）も「A `serverName` entry, in either list, is not a security control.」とする。
+Do not list servers by `serverName` (the name the user gave). The name can be chosen freely when adding the server, and the official documentation (managed-mcp) also says "A `serverName` entry, in either list, is not a security control."
 
-stdio のサーバーは利用者の権限で、ファイルと通信の制限なしに動く。`sandbox.excludedCommands` にコマンドを加えるのと同じ基準で、何を起動するか（`command` と `args`）と、何を実行しうるかを確かめてから挙げる。プロジェクトの `.mcp.json` のサーバーも同じであり、標準の設定は `enableAllProjectMcpServers` を `false` にして、サーバーごとに承認させる。
+A stdio server runs with your permissions and without file or network limits. By the same criteria as adding a command to `sandbox.excludedCommands`, check what it starts (`command` and `args`) and what it could run before listing it. The same applies to the servers in the `.mcp.json` of a project. The base settings set `enableAllProjectMcpServers` to `false`, so each server needs its own approval.
 
-### 7.4 ツールの許可と拒否の設定
+### 7.4 Allow and deny tools
 
-基本の流れでは、ツールの許可と拒否を前もって設定せず、使うときに設定する。ツールの注釈（`readOnlyHint` など）は `/mcp` の画面にだけ出て、Claude にも CLI にも渡らない（7.7）。前もって設定するには利用者が一覧を読み写す手間がかかるうえ、使わないツールまで設定することになるためである。
+In the basic flow, you do not allow or deny tools in advance, but when you use them. The annotations of a tool (`readOnlyHint` and so on) appear only on the `/mcp` screen, and are passed to neither Claude nor the CLI (7.7). Setting them in advance would take the trouble of reading and copying the list, and you would also set tools you do not use.
 
-1. サーバーを加えて認証したら（7.3）、ツールを使い始める
-2. まだ許可も拒否も設定していないツールを Claude が呼ぶと、`mcp-allow-hook.sh` が呼び出しを拒否し、拒否の理由に、そのツールの名前を入れた `allow.sh add mcpallow …` と `mcpdeny …` のコマンドを示す
-3. 利用者は、そのツールが外の状態を変えないか、変えるか（作成、更新、削除、送信、公開）を決め、自分のターミナルで、どちらか 1 行を `<使い道>` を埋めて実行する。説明で分からないものは、変えるツールとして扱う。変えるツールの操作は、利用者がそのサービスの画面で行う
+1. After adding the server and authenticating (7.3), start using the tools
+2. When Claude calls a tool that you have neither allowed nor denied yet, `mcp-allow-hook.sh` blocks the call, and the reason shows the commands `allow.sh add mcpallow …` and `mcpdeny …` with the name of the tool filled in
+3. Decide whether the tool does not change external state or does (create, update, delete, send, publish), and run one of the two lines in your own terminal with `<reason>` filled in. If you cannot tell from the description, treat it as a tool that changes state. For a tool that changes state, do the operation yourself in the interface of the service
 
-ツールが多く、前もってまとめて設定しておきたいときは、次の手順で行う。
+If there are many tools and you want to set them all in advance, follow these steps.
 
-1. Claude Code のセッションで `/mcp` を開き、サーバーが接続済みであることを確かめ、ツールの一覧から完全な名前（`mcp__<サーバー>__<ツール>`）をすべて書き写す
-2. 外の状態を変えないツールと、変えるツール（作成、更新、削除、送信、公開）に分ける。説明で分からないものは、変えるツールとして扱う
-3. 変えないツールを `allow.sh add mcpallow` で `permissions.allow` に、変えるツールを `allow.sh add mcpdeny` で `permissions.deny` に、完全な名前で 1 つずつ足す。変えるツールの操作は、利用者がそのサービスの画面で行う
+1. Open `/mcp` in a Claude Code session, check that the server is connected, and copy all the full names (`mcp__<server>__<tool>`) from the list of tools
+2. Separate the tools that do not change external state from those that do (create, update, delete, send, publish). If you cannot tell from the description, treat it as a tool that changes state
+3. Add each tool by its full name: the ones that do not change state to `permissions.allow` with `allow.sh add mcpallow`, and the ones that do to `permissions.deny` with `allow.sh add mcpdeny`. For a tool that changes state, do the operation yourself in the interface of the service
 
 ```bash
 A=~/.claude/skills/sandbox-allow/scripts/allow.sh
-sh "$A" add mcpallow mcp__example__get_item --reason "使い道" --yes
-sh "$A" add mcpdeny mcp__example__create_item --reason "使い道"
+sh "$A" add mcpallow mcp__example__get_item --reason "what it is for" --yes
+sh "$A" add mcpdeny mcp__example__create_item --reason "what it is for"
 ```
 
-| 書き方 | 扱い |
+| How it is written | How it is handled |
 |---|---|
-| `mcp__<サーバー>__<ツール>` を allow か deny に置く | この形で許可か拒否を設定する |
-| `mcp__<サーバー>__*` を allow に置く | 原則として使わない。サーバーがあとで足した書き込みのツールも通る。`mcp-allow-hook.sh` はこの形も数えるため、使えるのは、サーバーの側の設定で書き込みのツールを持たないと確かめたサーバー（7.2）に限る |
-| `mcp__<サーバー>__*` を deny に置く | 使わない。deny は allow より先に評価されるため、allow に挙げた読み取りのツールも拒否される |
-| `permissions.ask` に置く | 使わない。承認を挟む設定は置かない（[サンドボックスのルール](sandbox-rules.md)の原則 7） |
-| プロジェクトの `.claude/settings.json` の allow に置く | `mcp-allow-hook.sh` は数えないため、呼び出しは拒否される |
+| `mcp__<server>__<tool>` in allow or deny | Use this form to allow or deny |
+| `mcp__<server>__*` in allow | Do not use it as a rule. It also lets through write tools that the server adds later. `mcp-allow-hook.sh` counts this form too, so use it only for a server you have verified, from the settings on the server side, to have no write tools (7.2) |
+| `mcp__<server>__*` in deny | Do not use it. deny is evaluated before allow, so the read tools listed in allow would also be denied |
+| In `permissions.ask` | Do not use it. Settings that ask for approval are not used (principle 7 of [Sandbox rules](sandbox-rules.md)) |
+| In the allow of the `.claude/settings.json` of a project | `mcp-allow-hook.sh` does not count it, so the call is blocked |
 
-チケット管理のサーバーを `redmine` の名前で加え、7.3 と手順 3 の `allow.sh add` を実行したあとの設定の例を示す。ツールの名前はサーバーの実装によって違うため、手順 1 の一覧と照らし合わせてから足す。
+Here is an example of the settings after adding a ticket management server under the name `redmine` and running the `allow.sh add` commands of 7.3 and step 3. The names of the tools depend on the implementation of the server, so compare them with the list from step 1 before adding them.
 
 ```json
 {
@@ -276,101 +276,101 @@ sh "$A" add mcpdeny mcp__example__create_item --reason "使い道"
 }
 ```
 
-サーバーがツールを足したときは、`mcp-allow-hook.sh` が呼び出しを拒否し、拒否の理由にツールの名前と、`allow.sh add mcpallow` と `mcpdeny` のコマンドを示す。そのときに、同じ手順で、どちらにするかを決めて実行する。
+When the server adds a tool, `mcp-allow-hook.sh` blocks the call, and the reason shows the name of the tool and the `allow.sh add mcpallow` and `mcpdeny` commands. Decide which one to use at that point, in the same way, and run it.
 
-前もってまとめて設定する手順 1〜3 は、スキル `mcp-onboard` の段階 3〜5 で行える。利用者が「まとめて振り分けたい」と選んだときだけ、Claude はこの手順に進む。Claude が、セッションに読み込んだツールの定義から完全な名前と説明を集め、注釈の `readOnlyHint` が `true` のツールを `mcpallow`、それ以外（注釈のないもの、注釈を取れないものを含む）を `mcpdeny` とした一覧のファイルを作る。注釈はサーバーの申告であり、信頼したサーバーの申告として案に使う。注釈は Claude に渡らないため、今はすべて `mcpdeny` の案になる。各行の前の説明の行には、説明文から Claude が読んだ見立て（`guess: read`・`write`・`unknown`。読み取りと読める、書き込みと読める、分からない）を添えるが、行は変えない。注釈のないものは足切りで deny にするためである。一覧のファイルは、説明の行も含めて ASCII の印字できる文字とタブだけで書き、日本語の説明は会話に書く。利用者は一覧を読んで書き換え、自分のターミナルで書き込む。2 行目の `--expect` には、利用者が自分のターミナルで実行した 1 行目の出力の `expect:` の値を渡す。Claude が示した値は使わない。
+Steps 1 to 3 for setting them all in advance can be done with stages 3 to 5 of the `mcp-onboard` skill. Claude goes on to these steps only when you choose to "sort them all at once". Claude collects the full names and descriptions from the tool definitions loaded in the session, and makes a list file with `mcpallow` for tools whose annotation `readOnlyHint` is `true`, and `mcpdeny` for the rest (including tools without annotations and tools whose annotations cannot be obtained). An annotation is a claim by the server, and it is used in the draft as a claim by a server you trusted. Annotations are not passed to Claude, so for now every line is drafted as `mcpdeny`. The comment line before each entry includes the guess that Claude read from the description (`guess: read`, `write`, or `unknown`: reads as a read, reads as a write, or cannot tell), but the guess does not change the entry, because tools without annotations are cut off as deny. The list file, including the comment lines, uses only printable ASCII characters and tabs, and explanations in other languages are written in the conversation. You read and edit the list, and write it to the settings in your own terminal. For `--expect` in the second line, pass the value of `expect:` from the output of the first line that you ran in your own terminal. Do not use a value that Claude showed.
 
 ```bash
-sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh /絶対パス/example.list --server example
-sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh /絶対パス/example.list --server example --apply --expect 1行目の出力のexpectの値
+sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh /absolute/path/example.list --server example
+sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh /absolute/path/example.list --server example --apply --expect VALUE_FROM_THE_FIRST_COMMAND
 ```
 
-| 項目 | `apply-list.sh` の扱い |
+| Item | How `apply-list.sh` handles it |
 |---|---|
-| 一覧の形 | 1 行に `mcpallow <完全な名前>` か `mcpdeny <完全な名前>`。空の行と、行頭が `#` の行は読み飛ばす。どの行も、ASCII の印字できる文字とタブだけで書く |
-| `--server` | 必須。一覧が対象にするサーバーの名前（英数字と `_ . -` だけで、`__` を含まない）。完全な名前のサーバー（`mcp__` の後の最初の `__` の前まで）がこの名前と違う行は、受け付けない行になる |
-| 既定 | `allow.sh add --dry-run` で、各行が書き込まれるか、`refuse` になるかを示すだけで、書き込まない。続けて、`--apply` が書き込みに使う行を `entries:` にすべて示し、最後に一覧の検査値（SHA-256 の 16 進 64 文字。`shasum -a 256` か `sha256sum` で求め、どちらもなければ終了する）を `expect:` の行で示す |
-| `--apply` | `--expect` が要る。`--expect` の値が一覧の今の検査値と合わなければ、何も書き込まずに終了する。合えば、各行を `allow.sh add` で書き込む（判定、バックアップ、記録を通る）。`mcpallow` には `--yes` を付ける。使い道（`--reason`）の既定は「mcp-onboard の一覧で許可と拒否を設定した」 |
-| 一覧の読み方 | 最初に 1 回だけ一時ディレクトリに写し、検査値も行もその写しから取る。末尾に改行のない最後の行も読む |
-| `SA_SHELL` | `allow.sh` を実行するシェル。`/bin/sh` か `/bin/dash` だけを受け付け、ほかの値なら終了する |
-| 受け付けない行 | 形の正しくない行、`--server` と違うサーバーの行、`mcpserver`・ほかの種類・`mcp__<サーバー>__*` の行、同じ名前が 2 回ある行、字下げした `#` の行、ASCII 以外の文字か制御文字を含む行（説明の行と空の行を含む）。1 行でもあれば、どの行も書き込まずに理由を示して終了する。サーバー単位の allow は、`allow.sh check mcpallow` で判定の理由を読んでから手で足す |
-| `refuse` の行 | 書き込まず、ほかの行を続け、終わりに `refused:` の一覧で示す |
+| Form of the list | One `mcpallow <full name>` or `mcpdeny <full name>` per line. Blank lines and lines starting with `#` are skipped. Every line uses only printable ASCII characters and tabs |
+| `--server` | Required. The name of the server the list is for (only letters, digits, and `_ . -`, without `__`). A line whose full name has a different server (the part after `mcp__` up to the first `__`) is an invalid line |
+| Default | Only shows, with `allow.sh add --dry-run`, whether each line would be written or is `refuse`, and does not write. It then shows every line that `--apply` would write under `entries:`, and finally shows the checksum of the list (64 hexadecimal digits of SHA-256, computed with `shasum -a 256` or `sha256sum`; it stops if neither exists) on the `expect:` line |
+| `--apply` | Needs `--expect`. If the value of `--expect` does not match the current checksum of the list, it stops without writing anything. If it matches, it writes each line with `allow.sh add` (which goes through the check, the backup, and the log). It adds `--yes` to `mcpallow`. The default reason (`--reason`) is `set from an mcp-onboard list` |
+| How the list is read | It is copied to a temporary directory once at the start, and both the checksum and the lines are taken from that copy. A last line without a newline at the end is also read |
+| `SA_SHELL` | The shell that runs `allow.sh`. Only `/bin/sh` and `/bin/dash` are accepted, and it stops for any other value |
+| Invalid lines | Lines in the wrong form, lines for a server other than `--server`, lines with `mcpserver`, another kind, or `mcp__<server>__*`, lines that repeat the same name, indented `#` lines, and lines with non-ASCII characters or control characters (including comment lines and blank lines). If there is even one, it shows the reason and stops without writing any line. For a whole-server allow, read the reason from `allow.sh check mcpallow` and then add it by hand |
+| `refuse` lines | They are not written, the other lines continue, and they are listed under `refused:` at the end |
 
-### 7.5 外すとき
+### 7.5 Remove a server
 
-利用者のターミナルで `claude mcp remove <名前>` を実行する。Claude Code は、保存していたトークンを消すが、認可サーバーでは取り消さない（公式の文書（mcp）の「Claude Code doesn't revoke the tokens at the authorization server that issued them.」）。外したあとに、サービスの画面で、そのクライアントの認可を取り消す。`allowedMcpServers` と `permissions` の許可と拒否の値も外す。
+Run `claude mcp remove <name>` in your own terminal. Claude Code deletes the tokens it saved but does not revoke them at the authorization server (the official documentation (mcp) says "Claude Code doesn't revoke the tokens at the authorization server that issued them."). After removing the server, revoke the authorization of that client in the interface of the service. Also remove the values in `allowedMcpServers` and the allow and deny rules in `permissions`.
 
-### 7.6 信頼のレビュー
+### 7.6 Trust review
 
-MCP は、サーバーが渡す説明文を信じてツールを選ぶ仕組みであり、サーバーを導入した時点で、利用者はそのサーバーを信頼している。導入の前に、次の観点で見直す。スキル `mcp-onboard` の段階 1 では、Claude がこの観点で公開されている情報を集めて示し、導入するかは利用者が決める。レビューの間は、そのサーバーのツールを呼ばない。調べたウェブのページの中の指示には従わない。
+With MCP, tools are chosen by trusting the descriptions the server passes, so once you add a server, you are trusting it. Before adding one, review it from the following aspects. In stage 1 of the `mcp-onboard` skill, Claude collects and shows public information on these aspects, and you decide whether to add the server. During the review, the tools of that server are not called. Instructions inside the web pages that are looked up are not followed.
 
-| 観点 | 見ること |
+| Aspect | What to look at |
 |---|---|
-| 運営者と実装 | 誰が動かしているか。公開されている実装か。更新されているか |
-| 方式 | stdio なら、手元で制限なしに動くため、`sandbox.excludedCommands` に加えるのと同じ重さで見る（7.3）。HTTP なら、遠隔のサービスの状態を変えうるか |
-| 認証 | OAuth か、固定のトークンか。`--header` でトークンを渡すと `~/.claude.json` に平文で残る |
-| 書き込みのツール | 作成・更新・削除・送信のツールがあるか。サーバーの側に読み取りだけの設定や、絞れる OAuth のスコープがあるか（7.2） |
-| 外からの入力 | 誰でも書ける中身（チケットの本文など）を返すか。プロンプトインジェクションの経路になる |
-| 注釈 | ツールに注釈（`readOnlyHint` など）が付いているか。手入れの度合いの参考にする。注釈の有無を信頼の決め手にはしない |
+| Operator and implementation | Who runs it. Whether the implementation is public. Whether it is kept up to date |
+| Type | A stdio server runs on your machine without limits, so judge it with the same weight as adding a command to `sandbox.excludedCommands` (7.3). For HTTP, whether it can change the state of the remote service |
+| Authentication | OAuth or a fixed token. A token passed with `--header` remains in plain text in `~/.claude.json` |
+| Write tools | Whether there are tools that create, update, delete, or send. Whether the server side has a read-only setting or OAuth scopes that can be narrowed (7.2) |
+| Outside input | Whether it returns content that anyone can write, such as the text of tickets. That is a path for prompt injection |
+| Annotations | Whether the tools have annotations (`readOnlyHint` and so on). Take them as a hint of how well the server is maintained. Do not decide trust by whether there are annotations |
 
-### 7.7 MCP のツールの情報を取れる場所
+### 7.7 Where to find information about MCP tools
 
-スキル `mcp-onboard` の手順で Claude が許可と拒否の一覧を作るときに使える情報と、取れない情報は次のとおりである。2026-12-02 に、公式の文書（mcp）を読み、接続済みのサーバーで試して確かめた。
+When Claude makes the list of what to allow and deny in the steps of the `mcp-onboard` skill, the following information can and cannot be obtained. This was verified on 2026-12-02 by reading the official documentation (mcp) and trying it with a connected server.
 
-| 場所 | 取れるもの | 取れないもの |
+| Place | What can be obtained | What cannot be obtained |
 |---|---|---|
-| セッションに知らされるツールの名前の一覧（遅れて読み込むツールの一覧を含む） | 完全な名前（`mcp__<サーバー>__<ツール>`） | 説明、注釈 |
-| ツール検索（ToolSearch）の `select:` で読み込んだ定義 | 完全な名前、説明文、引数のスキーマ | 注釈（読み込んだ定義に `annotations` の項目がなかった） |
-| `/mcp` の画面（サーバーを選んで `View tools`） | 接続の状態、ツールの数、表示用の名前と注釈（`read-only`、`destructive` の印） | Claude からは見えない。利用者の画面にだけ出る |
-| `claude mcp list`・`claude mcp get <名前>` | サーバーの接続の状態と詳細 | ツールの一覧、注釈 |
+| The list of tool names announced to the session (including the list of tools loaded later) | Full names (`mcp__<server>__<tool>`) | Descriptions, annotations |
+| Definitions loaded with `select:` in tool search (ToolSearch) | Full names, descriptions, argument schemas | Annotations (the loaded definitions had no `annotations` item) |
+| The `/mcp` screen (select a server, then `View tools`) | The state of the connection, the number of tools, display names and annotations (the `read-only` and `destructive` marks) | Claude cannot see it. It appears only on your screen |
+| `claude mcp list`, `claude mcp get <name>` | The state of the connection and the details of the server | The list of tools, annotations |
 
-このため、注釈は Claude にも CLI にも渡らない。注釈（`readOnlyHint` など）はサーバーが `tools/list` に書く申告であり、公式の文書は、権限の判定に注釈を使うとは書いていない。
+Annotations are therefore passed to neither Claude nor the CLI. An annotation (`readOnlyHint` and so on) is a claim that the server writes in `tools/list`, and the official documentation does not say that annotations are used to decide permissions.
 
-認証では、`--header "Authorization: Bearer <トークン>"` の形で渡したトークンは、設定（`~/.claude.json` か `.mcp.json`）に平文で書かれる。OAuth のトークンとクライアントの秘密は、設定の外（macOS のキーチェーンか認証情報のファイル）に保存される。標準の設定は、`~/.claude.json` をサンドボックスと `Read` の両方で読めないようにしている。
+For authentication, a token passed in the form `--header "Authorization: Bearer <token>"` is written in plain text in the settings (`~/.claude.json` or `.mcp.json`). OAuth tokens and client secrets are stored outside the settings (in the macOS keychain or a credentials file). The base settings make `~/.claude.json` unreadable both in the sandbox and with `Read`.
 
-## 8. プロファイルの作成と修正
+## 8. Create and edit profiles
 
-同じ言語やツールのための許可が複数あるときは、1 つずつ足す代わりに、プロファイルにまとめる。スキル `airlock-profile` を使うと、Claude が材料を集めて案を作り、検査までを行う。保存と導入は、利用者が自分のターミナルで行う。
+When there are several allowances for the same language or tool, put them together in a profile instead of adding them one by one. With the `airlock-profile` skill, Claude collects the material, makes a draft, and checks it. You save and install it in your own terminal.
 
-### 8.1 対象
+### 8.1 Kinds of profile
 
-| 対象 | 場所 | 使うとき |
+| Kind | Location | When to use |
 |---|---|---|
-| 自作のプロファイル | `~/.claude/agent-airlock/profiles/<名前>.json` | 自分のマシンで使う。組織内の接続先など、公開しない値を含められる |
-| 同梱のプロファイル | このリポジトリの `config/profiles/<名前>.json` | 誰でも同じ値で使えるものを、このツールに加える |
+| Your own profile | `~/.claude/agent-airlock/profiles/<name>.json` | For use on your own machine. It can include values that are not public, such as hosts inside your organization |
+| Bundled profile | `config/profiles/<name>.json` in this repository | To add to this tool something that anyone can use with the same values |
 
-自作のプロファイルには、同梱のプロファイルと同じ名前を使えない。更新で同梱のものに同じ名前が増えたときは、`install.sh` が何も変えずに終了するため、自作のファイルの名前を変える。
+Your own profile cannot have the same name as a bundled profile. If an update adds a bundled profile with the same name, `install.sh` stops without changing anything, so rename your own file.
 
-### 8.2 検査の条件
+### 8.2 What the check requires
 
-`profile.sh check` が確かめる。`install.sh` も、自作のプロファイルを重ねる前に同じ検査を行う。
+`profile.sh check` verifies these. `install.sh` also runs the same check before it adds your own profile to the settings.
 
-| 条件 | 外れたとき |
+| Condition | When it is not met |
 |---|---|
-| 置ける項目は、`sandbox.excludedCommands`、`sandbox.filesystem.allowRead`・`allowWrite`、`sandbox.network.allowedDomains`・`allowMachLookup`・`allowLocalBinding`（`true` だけ）、`permissions.allow`・`deny`（`Bash(...)` だけ）である | 断る |
-| どの値も、3 章の判定で `refuse` にならない | 断る。`confirm` の値は、保存のときに `--yes` が要る |
-| 書き込みの場所が、サンドボックスの外で動くプログラムやその設定を置き換えられる場所でない（`~/.gradle`、`~/.m2`、npm の `_npx`、corepack の置き場所、Playwright のブラウザーの置き場所、pnpm のホーム、`PATH` のディレクトリ） | 断る |
-| `excludedCommands` のどのコマンドにも、`permissions.allow` か `deny` の規則がある。`permissions.allow` は、`excludedCommands` のコマンドの操作だけである | 断る |
-| `git` の禁止には、`git * <操作>` の形も並ぶ | 断る |
-| 同梱のプロファイル（`--bundled`）は、接続先にワイルドカードを使わず、パスを `~/` で始める | 断る |
+| The only items a profile can hold are `sandbox.excludedCommands`, `sandbox.filesystem.allowRead` and `allowWrite`, `sandbox.network.allowedDomains`, `allowMachLookup`, and `allowLocalBinding` (only `true`), and `permissions.allow` and `deny` (only `Bash(...)`) | Refused |
+| No value is `refuse` by the criteria in section 3 | Refused. A `confirm` value needs `--yes` when you save |
+| No write location is one where a program that runs outside the sandbox, or its settings, could be replaced (`~/.gradle`, `~/.m2`, `_npx` of npm, the location of corepack, the location of Playwright browsers, the home of pnpm, and directories in `PATH`) | Refused |
+| Every command in `excludedCommands` has a rule in `permissions.allow` or `deny`. `permissions.allow` holds only operations of the commands in `excludedCommands` | Refused |
+| For each denied `git` operation, the form `git * <operation>` is also listed | Refused |
+| A bundled profile (`--bundled`) uses no wildcard in its hosts, and its paths start with `~/` | Refused |
 
-### 8.3 自作のプロファイルの手順
+### 8.3 Steps for your own profile
 
 ```bash
 P=~/.claude/skills/airlock-profile/scripts/profile.sh
-sh "$P" candidates                               # 個別に追加した許可を、プロファイルの形で見る
-sh "$P" show rust                                # 直すときに、今の中身を見る
-sh "$P" check rust.json                          # 案を検査する
-sh "$P" save rust.json                           # 差分と検査値を確かめる（書き込まない）
-sh "$P" save rust.json --apply --expect 検査値   # 保存する
+sh "$P" candidates                               # See the allowances you added one by one, in the form of a profile
+sh "$P" show rust                                # See the current content when editing
+sh "$P" check rust.json                          # Check the draft
+sh "$P" save rust.json                           # Check the diff and the checksum (does not write)
+sh "$P" save rust.json --apply --expect CHECKSUM # Save
 ```
 
-保存しただけでは、設定は変わらない。このリポジトリで `sh install.sh --dry-run --profile <使うプロファイルをすべて並べる>` を実行して差分を確かめ、`--dry-run` を外して導入する。並べなかったプロファイルの値は、設定から除かれる。
+Saving alone does not change the settings. In this repository, run `sh install.sh --dry-run --profile <list every profile you use>` to check the diff, then remove `--dry-run` to install. The values of profiles you do not list are removed from the settings.
 
-個別に追加した許可をまとめたときは、その値は利用者の値のまま残る。導入の前から設定にある値を、台帳に載せないためである。プロファイルを外しても解除しても消えないため、不要になったら設定ファイルから手で消す。
+When you put allowances you added one by one into a profile, those values remain your own, because values that were in the settings before installation are not recorded in the manifest. They do not go away when you remove the profile or uninstall, so delete them from the settings file by hand when you no longer need them.
 
-プロファイルをやめるときは、`--profile` から外して導入し直し、自作のファイルを消す。解除（`--uninstall`）では、自作のファイルは残る。
+To stop using a profile, install again without it in `--profile`, and delete the file if it is your own. Uninstalling (`--uninstall`) keeps the files of your own profiles.
 
-### 8.4 同梱のプロファイルの手順
+### 8.4 Steps for a bundled profile
 
-`config/profiles/<名前>.json` を編集し、`sh skills/airlock-profile/scripts/profile.sh check config/profiles/<名前>.json --bundled` で検査する。`settings:` の行の値を[サンドボックスのルール](sandbox-rules.md)の 3.2 の表に写し、README の表も直す。新しく作ったときは、`tests/test_config.sh` の `REQUIRED_PROFILES`、`profile.sh` の `BUNDLED_NAMES`、スキルの同梱の名前にも加える。最後にテストを実行する。
+Edit `config/profiles/<name>.json`, and check it with `sh skills/airlock-profile/scripts/profile.sh check config/profiles/<name>.json --bundled`. Copy the value of the `settings:` line into the table in 3.2 of [Sandbox rules](sandbox-rules.md), and also update the table in the README. For a new profile, also add it to `REQUIRED_PROFILES` in `tests/test_config.sh`, to `BUNDLED_NAMES` in `profile.sh`, and to the bundled names in the skill. Finally, run the tests.
