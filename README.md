@@ -104,8 +104,11 @@ sh "$A" add mcpdeny mcp__example__create_item --reason "使い道"
 
 ## 更新と解除
 
+`main` には、リリース済みの内容だけが入っています。版ごとの変更は [CHANGELOG](CHANGELOG.md) にあります。
+
 ```bash
 git pull
+sh install.sh --version                  # 手元の版と、導入済みの版を確かめる
 sh install.sh --dry-run --profile node   # 変更の内容を確かめる
 sh install.sh --profile node             # 更新する
 
@@ -123,6 +126,7 @@ sh install.sh --uninstall                # 解除する
 | [許可フロー](docs/allowance-flow.md) | 許可を追加するときの手順と判定の基準、MCP サーバーの導入、プロファイルの作成と修正 |
 | [アーキテクチャ](docs/architecture.md) | 構成要素、制限の層、処理の流れ、防げないこと |
 | [Claude のルール](rules/sandbox.md) | サンドボックスの中で Claude が従うコマンドの書き方 |
+| [リリースの手順](docs/release.md) | ブランチの役割、変更の記録、版を出す手順 |
 
 ## テスト
 
