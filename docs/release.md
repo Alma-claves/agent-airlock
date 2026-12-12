@@ -17,7 +17,7 @@ Because the default branch is `main`, the base of a new PR starts as `main`. For
 
 1. Create a `<type>/<slug>` branch from `develop`
 2. If a change matters to users, add one line for it under "Unreleased" in `CHANGELOG.md` in the same PR. Use the headings `### Added`, `### Changed`, and `### Fixed`. If users have to do something when they update, write it in that line
-3. Open a PR to `develop`. CI (`test`) runs all the tests on macOS and Linux
+3. Open a PR to `develop`, following [Contributing](CONTRIBUTING.md). CI (`test`) runs all the tests on macOS and Linux
 4. When you change a document, make the same change in its Japanese version (`README.ja.md` or `docs/ja/`) in the same PR. `tests/test_translations.sh` fails when the headings, tables, commands, or code words differ
 
 ## 3. Version numbers
@@ -66,7 +66,7 @@ Set these once in the Settings of the repository.
 
 | Target | Setting |
 |---|---|
-| Protection of `main` and `develop` (Rules → Rulesets) | Require a PR. Block force pushes and deletion |
+| Protection of `main` and `develop` (Rules → Rulesets) | Require a PR, and allow only merge commits. Block force pushes and deletion |
 | Required checks | For both `main` and `develop`: `base-branch`, `test (ubuntu-latest, /bin/sh)`, `test (ubuntu-latest, /bin/dash)`, `test (macos-latest, /bin/sh)`, and `test (macos-latest, /bin/dash)`. You can select a check after CI has run once |
 | Protection of `v*` tags | Block updates and deletion |
 | Pull Requests | Turn on Allow merge commits |

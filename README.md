@@ -128,6 +128,7 @@ The values this tool added are recorded in a manifest (`~/.claude/agent-airlock.
 | [Allowance flow](docs/allowance-flow.md) | Steps and criteria for adding an allowance, adding MCP servers, creating and editing profiles |
 | [Architecture](docs/architecture.md) | Components, layers of restriction, order of processing, what cannot be prevented |
 | [Rules for Claude](rules/sandbox.md) | How Claude writes commands inside the sandbox |
+| [Contributing](docs/CONTRIBUTING.md) | What to check before opening a PR, how to write the title and the body |
 | [Release process](docs/release.md) | Roles of the branches, recording changes, steps to make a release |
 
 ## Tests

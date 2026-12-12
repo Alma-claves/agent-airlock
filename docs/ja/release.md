@@ -19,7 +19,7 @@
 
 1. `develop` から `<type>/<slug>` のブランチを作る
 2. 利用者に関係する変更は、同じ PR で `CHANGELOG.md` の「未リリース」に 1 行で書く。見出しは、英語版では `### Added`、`### Changed`、`### Fixed`、日本語版では `### 追加`、`### 変更`、`### 修正` を使う。利用者が更新のときに行う作業があれば、その行に書く
-3. `develop` に PR を出す。CI（`test`）が macOS と Linux で全テストを実行する
+3. [変更の送り方](CONTRIBUTING.md)に従って、`develop` に PR を出す。CI（`test`）が macOS と Linux で全テストを実行する
 4. 文書を変えるときは、同じ PR で日本語版（`README.ja.md` か `docs/ja/`）にも同じ変更を入れる。見出し、表、コマンド、コードの語が違うと、`tests/test_translations.sh` が失敗する
 
 ## 3. 版の番号
@@ -68,7 +68,7 @@ CI が失敗したときは、リリースは作られない。一時的な失�
 
 | 対象 | 設定 |
 |---|---|
-| `main` と `develop` の保護（Rules → Rulesets） | PR を必須にする。force push と削除を禁止する |
+| `main` と `develop` の保護（Rules → Rulesets） | PR を必須にし、取り込み方はマージコミットだけにする。force push と削除を禁止する |
 | 必須の検査 | `main` と `develop` の両方に、`base-branch` と、`test (ubuntu-latest, /bin/sh)`、`test (ubuntu-latest, /bin/dash)`、`test (macos-latest, /bin/sh)`、`test (macos-latest, /bin/dash)`。検査の名前は、CI が一度動いた後に選べる |
 | `v*` のタグの保護 | 更新と削除を禁止する |
 | Pull Requests | Allow merge commits を有効にする |

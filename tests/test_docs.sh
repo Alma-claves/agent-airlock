@@ -93,3 +93,8 @@ for doc in docs/architecture.md docs/ja/architecture.md; do
     expected=$(seq 1 "$(printf '%s\n' $numbers | wc -l)" | tr '\n' ' ')
     assert_eq "$doc: 表の番号が出てくる順に並ぶ" "$expected" "$numbers"
 done
+
+# PR のひな形の節と、変更の送り方の 3 章の表の節が、同じ順に並ぶ。
+assert_eq "PR のひな形の節が、変更の送り方の表と一致する" \
+    "$(sed -n 's/^## //p' .github/pull_request_template.md)" \
+    "$(sed -n '/^## 3\. /,/^## 4\. /p' docs/ja/CONTRIBUTING.md | sed -n 's/^| [0-9]* | \([^|]*\) |.*/\1/p')"
