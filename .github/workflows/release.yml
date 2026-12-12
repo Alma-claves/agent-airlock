@@ -1,0 +1,44 @@
+# 版のタグ（vX.Y.Z）が push されたら、確かめてから GitHub のリリースを作る。手順は docs/release.md に定める。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: タグと VERSION と CHANGELOG が合うことを確かめる
+        run: sh tools/release.sh check-tag "$GITHUB_REF_NAME"
+      - name: タグが main のコミットに付いていることを確かめる
+        run: git merge-base --is-ancestor HEAD origin/main
+
+  test:
+    needs: check
+    uses: ./.github/workflows/test.yml
+
+  release:
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: リリースを作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh tools/release.sh notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

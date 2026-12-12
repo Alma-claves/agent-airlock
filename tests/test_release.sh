@@ -19,6 +19,18 @@ assert_eq "CHANGELOG: 未リリースの見出しが 1 つある" 1 "$(grep -c '
 sh tools/release.sh check-tag "v$(cat VERSION)" >/dev/null
 assert_eq "check-tag: 今の VERSION のタグを通す" 0 "$?"
 
+# CI の定義。外部の Action はコミットで固定し、式の値をスクリプトに直接埋め込まない。
+assert_empty "CI: 外部の Action をコミットで固定する" \
+    "$(grep -hE '^ *-? *uses:' .github/workflows/*.yml | grep -v 'uses: \./' | grep -vE 'uses: [a-z-]+/[a-z-]+@[0-9a-f]{40} # v[0-9.]+$')"
+assert_empty "CI: run の行に式を埋め込まない" "$(grep -nE 'run:.*\$\{\{' .github/workflows/*.yml)"
+for workflow in test base-branch release; do
+    assert_contains "CI: ${workflow}.yml の既定の権限は読み取りだけ" "$(cat ".github/workflows/$workflow.yml" 2>/dev/null)" "
+permissions:
+  contents: read
+"
+done
+assert_eq "CI: 書き込みの権限は 1 か所だけ" 1 "$(cat .github/workflows/*.yml | grep -c ': write')"
+
 # prepare と notes。
 release_copy_repo 1
 cat > "$RELEASE_REPO/CHANGELOG.md" <<'TEXT'

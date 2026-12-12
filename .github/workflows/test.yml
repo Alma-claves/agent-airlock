@@ -1,0 +1,29 @@
+# 全テストを macOS と Linux で実行する。release.yml からも呼ぶ。
+name: test
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.shell }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        shell: [/bin/sh, /bin/dash]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 全テストを実行する
+        env:
+          TEST_SHELL: ${{ matrix.shell }}
+        run: '"$TEST_SHELL" tests/run.sh'
