@@ -5,6 +5,7 @@
 #   sh install.sh [--profile NAME[,NAME...]] [--dry-run] [--adopt]
 #   sh install.sh --uninstall [--dry-run] [--adopt]
 #   sh install.sh --list-profiles
+#   sh install.sh --version
 #
 # オプション:
 #   --profile NAME   追加分を選ぶ。繰り返しても、「,」で区切ってもよい。同梱のもの（config/profiles）と、
@@ -13,6 +14,7 @@
 #   --adopt          台帳のない以前の導入を取り込む。取り込む値は --dry-run で確かめる
 #   --dry-run        変更の内容を表示し、何も書き込まない
 #   --list-profiles  選べるプロファイルを表示する
+#   --version        このリポジトリの版と、導入済みの版を表示する
 #   --home PATH      導入先のホームディレクトリ。既定は $HOME
 #   --os NAME        OS の名前（Darwin、Linux など）。既定は uname -s の結果
 #
@@ -28,6 +30,7 @@ ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 MANAGED_MARKER=.agent-airlock-managed
 PROFILES_DIR="$ROOT_DIR/config/profiles"
 LEGACY_FILE="$ROOT_DIR/config/legacy.json"
+VERSION_FILE="$ROOT_DIR/VERSION"
 OWNERSHIP_DEFS=$(cat "$ROOT_DIR/lib/ownership.jq") || { printf '%s\n' "error: lib/ownership.jq を読めません" >&2; exit 2; }
 
 # 現在の設定に標準の設定を重ねる。既存の値と順序を保ち、配列には足りない要素だけを追加する。
@@ -55,6 +58,45 @@ MERGE_DEFS='
 
 usage_error() {
     sa_die "$1" 2
+}
+
+# このリポジトリの版を出す。版のタグ（v と VERSION）が今のコミットになければ、開発中のものとしてコミットを付ける。
+# GIT_DIR などの環境変数が別のリポジトリを指していても読まないよう、サブシェルの中で外す。
+source_version() (
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    number=$(cat "$VERSION_FILE" 2>/dev/null) && [ -n "$number" ] || sa_die "VERSION を読めません" 2
+    if [ ! -e "$ROOT_DIR/.git" ]; then
+        printf '%s' "$number"
+        return
+    fi
+    if ! commit=$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null) \
+        || ! short=$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null); then
+        printf '%s+unknown' "$number"
+        return
+    fi
+    tagged=$(git -C "$ROOT_DIR" rev-parse -q --verify "refs/tags/v$number^{commit}" 2>/dev/null) || tagged=""
+    dirty=""
+    git -C "$ROOT_DIR" diff --quiet HEAD -- 2>/dev/null || dirty=.dirty
+    if [ "$tagged" = "$commit" ] && [ -z "$dirty" ]; then
+        printf '%s' "$number"
+    else
+        printf '%s+%s%s' "$number" "$short" "$dirty"
+    fi
+)
+
+# 台帳に記録された、導入済みの版を出す。サンドボックスの中などで台帳を見られないときは、[ -e ] がないときと同じ
+# 結果になるため、ls のエラーの文で見分け、ないと確かめられたときだけ「なし」にする。
+installed_version() {
+    _manifest="$HOME_DIR/.claude/agent-airlock.manifest.json"
+    if [ ! -e "$_manifest" ]; then
+        case $(LC_ALL=C ls -d "$_manifest" 2>&1) in
+            *"No such file"*) printf 'なし' ;;
+            *) printf '不明' ;;
+        esac
+        return
+    fi
+    _installed=$(jq -r '.version // empty' "$_manifest" 2>/dev/null) || _installed=""
+    printf '%s' "${_installed:-不明}"
 }
 
 list_profiles() {
@@ -124,6 +166,7 @@ parse_options() {
             --uninstall) UNINSTALL=1; shift ;;
             --adopt) ADOPT=1; shift ;;
             --list-profiles) LIST_PROFILES=1; shift ;;
+            --version) SHOW_VERSION=1; shift ;;
             *) usage_error "不明な引数: $1" ;;
         esac
     done
@@ -235,7 +278,9 @@ build_manifest() {
     profiles_json=$(printf '%s\n' $PROFILES | jq -R . | jq -s 'map(select(length > 0))')
     jq -n --slurpfile clean "$CLEAN" --slurpfile merged "$MERGED" --slurpfile desired "$DESIRED" \
         --slurpfile pruned "$PRUNED" --slurpfile manifest "$OLD_MANIFEST" --argjson profiles "$profiles_json" \
-        "$OWNERSHIP_DEFS"' next_manifest($clean[0]; $merged[0]; $desired[0]; $pruned[0].kept; $manifest[0].containers; $profiles)' \
+        --arg version "$SOURCE_VERSION" \
+        "$OWNERSHIP_DEFS"' next_manifest($clean[0]; $merged[0]; $desired[0]; $pruned[0].kept; $manifest[0].containers; $profiles)
+          | .version = $version' \
         > "$NEW_MANIFEST"
 }
 
@@ -322,6 +367,8 @@ show_diff() {
 }
 
 run_install() {
+    SOURCE_VERSION=$(source_version) || exit 2
+    sa_out version "$SOURCE_VERSION"
     check_profiles
     build_desired
     read_current
@@ -414,7 +461,14 @@ main() {
     UNINSTALL=0
     ADOPT=0
     LIST_PROFILES=0
+    SHOW_VERSION=0
     parse_options "$@"
+    if [ "$SHOW_VERSION" -eq 1 ]; then
+        SOURCE_VERSION=$(source_version) || exit 2
+        sa_out version "$SOURCE_VERSION"
+        sa_out installed "$(installed_version)"
+        exit 0
+    fi
     USER_PROFILES_DIR="$HOME_DIR/.claude/agent-airlock/profiles"
     if [ "$LIST_PROFILES" -eq 1 ]; then
         list_profiles
