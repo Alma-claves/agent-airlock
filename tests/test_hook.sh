@@ -171,7 +171,7 @@ assert_contains "フック: 3 件目までは判定する" "$context" "/opt/3"
 rm -rf "$HOOK_HOME"
 
 # 本文の check は、問いのフックが許可する形（sh のすぐ後にスキルのスクリプトのパス）で書く。
-assert_contains "SKILL.md: 本文の check が許可される形である" "$(cat "$SKILL_FILE")" 'sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check <種類> <値>'
+assert_contains "SKILL.md: 本文の check が許可される形である" "$(cat "$SKILL_FILE")" 'sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check <kind> <value>'
 assert_not_contains "SKILL.md: check の呼び方に変数を使わない" "$(cat "$SKILL_FILE")" 'sh ${CLAUDE_SKILL_DIR}'
 assert_not_contains "SKILL.md: 効かない allowed-tools を置かない" "$(sed -n '/^---$/,/^---$/p' "$SKILL_FILE")" "allowed-tools"
 assert_not_contains "SKILL.md: <skill-dir> を使わない" "$(cat "$SKILL_FILE")" "<skill-dir>"

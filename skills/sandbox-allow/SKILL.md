@@ -1,107 +1,107 @@
 ---
 name: sandbox-allow
-description: このセッションのコマンドが Claude Code の Bash サンドボックスで失敗したとき（プロキシによる接続先の拒否、403、`blocked-by-allowlist`、`<sandbox_violations>`、読み書きの `Operation not permitted`、`Read-only file system`、git の `unable to unlink old`、サンドボックスの中で動かないツール）に、原因を特定し、同梱の `allow.sh check` で許可してよいかを判定して、最も狭い範囲を提案する。恒久の許可は、利用者が自分のターミナルで実行する `allow.sh add` のコマンドを 1 行で渡す。設定ファイルの書き込みと `add` の実行は行わず、権限を自分で広げない。「サンドボックスで止まった」「許可を追加したい」「この接続先を許可して」「Operation not permitted が出る」「allowedDomains に追加して」「sandbox blocked this」「allow this host」のようなときと、sandbox-allow のフックの出力が表示されたとき、auto mode で Bash のコマンドが `Denied by PermissionRequest hook` で拒否されたときに使う。それ以外の権限の承認プロンプト、`permissions.deny` による拒否、サンドボックスが起動しないときには使わない。
-argument-hint: "[失敗したコマンドかエラーの文]  (省略時: 直前に失敗したコマンド)"
+description: Finds the cause when a command in this session fails in the Claude Code Bash sandbox (a host blocked by the proxy, 403, `blocked-by-allowlist`, `<sandbox_violations>`, `Operation not permitted` on a read or write, `Read-only file system`, `unable to unlink old` from git, or a tool that does not work inside the sandbox), judges with the bundled `allow.sh check` whether it may be allowed, and suggests the narrowest scope. For a permanent allowance, gives the user a one-line `allow.sh add` command to run in their own terminal. Never writes settings files, runs `add`, or widens its own permissions. Use for requests such as "the sandbox blocked this", "allow this host", "add an allowance", "I get Operation not permitted", or "add this to allowedDomains", when output of the sandbox-allow hook appears, and when auto mode denies a Bash command with `Denied by PermissionRequest hook`. Do not use for other approval prompts, denials by `permissions.deny`, or a sandbox that does not start.
+argument-hint: "[failed command or error message]  (default: the command that just failed)"
 ---
 
 # Sandbox Allow
 
-サンドボックスと権限のルールは、セッションを認証情報、ほかのプロジェクト、許可していない接続先、ほかのセッションから隔てる境界である。セッションが自分でこの境界を広げられると意味がなくなるため、Claude Code はサンドボックスの中から設定ファイルに書き込めないようにしている。このスキルは原因の特定と判定を行い、恒久の変更はすべて利用者が自分のターミナルで行う。
+The sandbox and the permission rules are the boundary that separates a session from credentials, other projects, hosts that are not allowed, and other sessions. The boundary would mean nothing if a session could widen it, so Claude Code prevents writes to the settings files from inside the sandbox. This skill finds the cause and makes the judgment, and the user makes every permanent change in their own terminal.
 
-このスキル全体で守ること:
+Follow these throughout this skill:
 
-- `allow.sh add` を実行しない。`~/.claude/settings.json` と `.claude/settings*.json` を編集しない。拒否を回避する手段として `excludedCommands` や `--add-dir` を勧めない。
-- 拒否されたコマンドを、サンドボックスの外や、判定で認められていない接続先で再実行しない。
+- Do not run `allow.sh add`. Do not edit `~/.claude/settings.json` or `.claude/settings*.json`. Do not recommend `excludedCommands` or `--add-dir` as a way around a denial.
+- Do not rerun a denied command outside the sandbox, or against a host that the check has not approved.
 
-## Step 1: 失敗の原因を特定する
+## Step 1: Find the cause of the failure
 
-失敗したコマンドとその出力（引数か、直前に失敗した Bash の呼び出し）を見る。フックの出力は手がかりであり、証拠ではない。
+Look at the failed command and its output (the argument, or the Bash call that just failed). The output of the hook is a clue, not evidence.
 
-最初にコマンドの形を見る。`&&`、`;`、`|`、`||`、`2>&1` などのリダイレクト、`$(...)` を含むコマンドや、`cd …` で始まるコマンドは、最初のコマンドが `sandbox.excludedCommands` に一致していてもサンドボックスの中で動く。そのようなコマンドが、通常は除外されるツール（`gh`、`docker`、`git fetch`、`git push`、`./gradlew` などのビルドラッパー）で始まっているときは、前後に何も付けない単独のコマンドとして 1 回実行し直す。出力は、ツールのオプション（`gh … --json --jq`）で絞るか、`run_in_background` で実行して別のコマンドで出力ファイルを読む。単独のコマンドでも失敗したときだけ、次の表に進む。
+First look at the form of the command. A command that contains `&&`, `;`, `|`, `||`, a redirect such as `2>&1`, or `$(...)`, or that starts with `cd …`, runs inside the sandbox even if its first command matches `sandbox.excludedCommands`. When such a command starts with a tool that is normally excluded (`gh`, `docker`, `git fetch`, `git push`, a build wrapper such as `./gradlew`), rerun it once as a command on its own, with nothing before or after it. Narrow the output with the options of the tool (`gh … --json --jq`), or run it with `run_in_background` and read the output file with another command. Go on to the following table only if the command also fails on its own.
 
-| 出力に見えるもの | 原因 | `allow.sh` の種類 |
+| What the output shows | Cause | Kind for `allow.sh` |
 |---|---|---|
-| プロキシの 403、`X-Proxy-Error: blocked-by-allowlist`、接続先を示す `<sandbox_violations>` | 接続先が `sandbox.network.allowedDomains` にない | `domain`（示された接続先をそのまま） |
-| 書き込みの `Operation not permitted`、`Read-only file system` | 書き込み先が、作業ディレクトリ、`$TMPDIR`、追加したディレクトリ、`sandbox.filesystem.allowWrite` のどれでもない | `write` |
-| 読み取りの `Operation not permitted` | 読み取り先がホームの下で、作業ディレクトリの外にある | `read` |
-| Read ツールの「blockReadsOutsideWorkingDirectories」による拒否 | ファイル操作ツールは作業ディレクトリに制限されている | `dir`（コマンドだけが読むなら `read` を優先する） |
-| `Denied by PermissionRequest hook` | Claude Code が承認プロンプトを出した操作である。多いのは、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）が、作業ディレクトリの外のパスや実行時に決まるパスを含むときと、シェルの解析で追えない形のコマンドである。サンドボックスの中で動くコマンドは、`permissions.allow` に一致しても承認プロンプトが出る。スキルが同梱するスクリプトは、`sh`・`bash`・`python3` のすぐ後に `~/.claude/skills/<名前>/scripts/` の下のパスを書いた単純なコマンドなら承認プロンプトのフックが許可する。それ以外の形（パイプ、リダイレクト、`$`、`*`、オプションを先に置く、ほかのインタープリタ）と、サンドボックスの外で動かす呼び出しは拒否される。設定が許可の条件を満たさないとき（`allowUnsandboxedCommands` が `false` でない、スキルのディレクトリに書き込める、`~/.claude/skills` への書き込みを拒否する規則がない、インタープリタが書き換えられる場所にある、など）は、形が正しくても拒否される。重要なパスの `rm` など、ほかの承認プロンプトも同じ表示になる。フックが提案のディレクトリを判定していれば、拒否の文に結果がある | なし。コマンドを書き直す。ツールのキャッシュの場所が足りないときは `read`・`write`。スキルのスクリプトなら、許可される形で呼び直す。書き直せないときと、許可される形でも拒否されたときは、同じ呼び出しを繰り返さず、利用者が `!` で実行する 1 行を示す |
-| git の `unable to unlink old` | 保護されたパス（`.claude` の設定、スキル、フック、`.mcp.json`、`.git/hooks`、`.git/config`） | なし。許可できない（Step 4 の拒否の手順） |
-| Go の `x509: OSStatus -26276`、pip の `SSLCertVerificationError('OSStatus -26276')` など、プロキシの拒否ではない TLS の失敗（macOS） | macOS の証明書の検証は `trustd` に問い合わせるが、サンドボックスが問い合わせを拒否している | `machlookup`（`com.apple.trustd.agent`）。macOS の導入では標準で入るため、`present` が `yes` なら別の原因である。検証を切る方法（`GOSUMDB=off`、`--trusted-host` など）は勧めない |
-| SSH の git、`gh`、`docker` が動かない | サンドボックスの中では動かないツールである | `exclude`（書き込みや公開の操作を `--deny` に、読み取りの操作を `--allow` に指定する） |
-| 上の行に当たらない権限の承認プロンプト、「denied by permission rule」 | サンドボックスではなく権限のルールである | なし。このスキルの対象外。拒否された操作は利用者が実行するので、`!` で実行する 1 行を示して終える |
+| 403 from the proxy, `X-Proxy-Error: blocked-by-allowlist`, `<sandbox_violations>` naming a host | The host is not in `sandbox.network.allowedDomains` | `domain` (the host exactly as shown) |
+| `Operation not permitted` on a write, `Read-only file system` | The write target is in none of the working directory, `$TMPDIR`, the added directories, and `sandbox.filesystem.allowWrite` | `write` |
+| `Operation not permitted` on a read | The read target is under the home directory and outside the working directory | `read` |
+| A denial of the Read tool by "blockReadsOutsideWorkingDirectories" | The file tools are limited to the working directories | `dir` (prefer `read` if only commands read it) |
+| `Denied by PermissionRequest hook` | Claude Code would have shown an approval prompt for the operation. Common cases are a command that is not read-only (`sh`, `bash`, `python3`, and so on) that includes a path outside the working directory or a path decided at run time, and a command in a form that the shell parser cannot follow. A command that runs inside the sandbox causes an approval prompt even if it matches `permissions.allow`. The approval prompt hook allows a script bundled with a skill if it is a simple command with a path under `~/.claude/skills/<name>/scripts/` right after `sh`, `bash`, or `python3`. Any other form (a pipe, a redirect, `$`, `*`, options put first, another interpreter) and a call that runs outside the sandbox are denied. When the settings do not meet the conditions for allowing (`allowUnsandboxedCommands` is not `false`, the skill directory is writable, there is no rule that denies writes to `~/.claude/skills`, the interpreter is in a location that can be rewritten, and so on), even a command in the right form is denied. Other approval prompts, such as for `rm` on an important path, show the same message. If the hook checked suggested directories, the denial message includes the results | None. Rewrite the command. If the cache location of a tool is missing from the allowances, `read` or `write`. For a skill script, call it again in the allowed form. When you cannot rewrite it, or it is denied even in the allowed form, do not repeat the same call, and give the user one line to run with `!` |
+| `unable to unlink old` from git | A protected path (the settings, skills, and hooks in `.claude`, `.mcp.json`, `.git/hooks`, `.git/config`) | None. It cannot be allowed (the steps for a refusal in Step 4) |
+| A TLS failure that is not a denial by the proxy, such as `x509: OSStatus -26276` from Go or `SSLCertVerificationError('OSStatus -26276')` from pip (macOS) | Certificate verification on macOS queries `trustd`, but the sandbox denies the query | `machlookup` (`com.apple.trustd.agent`). An installation on macOS includes it by default, so if `present` is `yes`, the cause is something else. Do not recommend ways to turn verification off (`GOSUMDB=off`, `--trusted-host`, and so on) |
+| Git over SSH, `gh`, or `docker` does not work | The tool does not work inside the sandbox | `exclude` (give the operations that write or publish to `--deny`, and the operations that read to `--allow`) |
+| A permission approval prompt not covered by the rows above, "denied by permission rule" | It is a permission rule, not the sandbox | None. This skill does not cover it. The user runs a denied operation, so give one line to run with `!` and finish |
 
-`Operation not permitted` は、macOS のプライバシー保護や通常のファイルの権限でも出る。パスが作業ディレクトリか `$TMPDIR` の中なら、原因はサンドボックスではない。その場合は許可を提案せず、そのことを伝える。
+`Operation not permitted` also comes from the privacy protection of macOS and from ordinary file permissions. If the path is in the working directory or `$TMPDIR`, the cause is not the sandbox. In that case, do not suggest an allowance, and say so.
 
-値は最も狭いものにする。ワイルドカードではなく正確な接続先を、親フォルダではなくキャッシュのフォルダを指定する。例外として、バージョン名のフォルダ（`~/.nvm/versions/node/v24.14.1` など）は、1 つ上のフォルダ（`~/.nvm/versions/node`）を指定する。
+Make the value as narrow as possible. Give the exact host instead of a wildcard, and the cache folder instead of its parent. As an exception, for a folder named after a version (such as `~/.nvm/versions/node/v24.14.1`), give the folder one level up (`~/.nvm/versions/node`).
 
-## Step 2: 判定する
+## Step 2: Check
 
-フックの出力に `allow.sh check` の判定があり、その値と種類を Step 1 で選んだものと同じとしたときは、その判定を使う。どちらの値も出力から取ったものであるため、この一致は値が正しいことの確認にはならない。値は Step 4 で照らし合わせる。フックはサンドボックスの外で判定するため、`present` も設定ファイルを読んだ結果である。値か種類を変えたとき（パスをキャッシュのフォルダにした、など）と、フックの出力に判定がないときは、次のコマンドをこのとおりの形で実行する。auto mode では、承認プロンプトのフックが、この形のスキルのスクリプトの呼び出しだけを許可する。パイプや `2>&1` を付けたり、別のインタープリタで呼んだりすると拒否される。
+If the output of the hook includes the result of `allow.sh check`, and you chose the same value and kind in Step 1, use that result. Both values come from the output, so this match does not confirm that the value is right. Verify the value in Step 4. The hook checks outside the sandbox, so its `present` is also the result of reading the settings files. If you changed the value or the kind (for example, you changed the path to the cache folder), or the output of the hook has no result, run the following command in exactly this form. In auto mode, the approval prompt hook allows calls to a skill script only in this form. Adding a pipe or `2>&1`, or calling it with another interpreter, gets it denied.
 
 ```bash
-sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check <種類> <値>
+sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check <kind> <value>
 ```
 
-スクリプトのパスは `~/.claude/skills/sandbox-allow/scripts/` から書く。変数（`${CLAUDE_SKILL_DIR}` など）を使うと、`$` と `{}` を含むため拒否される。値に `*`、`?`、`[`、`]`、`$`、`{`、`}` などを含むとき（`*.example.com` など）も、承認プロンプトのフックが拒否する。そのときは自分で実行せず、利用者が `!` で実行する次の形の 1 行を示し、出力を貼ってもらう。
+Write the path of the script starting from `~/.claude/skills/sandbox-allow/scripts/`. A variable (such as `${CLAUDE_SKILL_DIR}`) contains `$` and `{}`, so the command is denied. The approval prompt hook also denies a command whose value contains `*`, `?`, `[`, `]`, `$`, `{`, `}`, or the like (such as `*.example.com`). In that case, do not run it yourself. Give the user one line in the following form to run with `!`, and ask them to paste the output.
 
 ```bash
 ! sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check domain '*.example.com'
 ```
 
-| キー | 使い方 |
+| Key | How to use it |
 |---|---|
-| `result` | `ok` は追加できる。`confirm` は、利用者が広い範囲に同意したときだけ `--yes` で追加できる。`refuse` は追加しない |
-| `reason` | 理由。そのまま利用者に伝える |
-| `present` | 自分で実行したときは、サンドボックスの中では設定ファイルを読めないため、通常は `unknown` になる。`yes` なら許可はすでにあり、別の原因である（セッションを開き直していない、など）。Step 1 に戻る |
-| `command` | 利用者に渡す `add` のコマンド。`<使い道>` などの部分は埋め、Step 4 で値を照らし合わせてから渡す。`refuse` のときは出力されない |
+| `result` | `ok` can be added. `confirm` can be added with `--yes` only when the user agreed to the wide scope. Do not add `refuse` |
+| `reason` | The reason. Pass it on to the user as is |
+| `present` | When you run it yourself, it is normally `unknown`, because the settings files cannot be read inside the sandbox. If it is `yes`, the allowance already exists and the cause is something else (for example, the session has not been reopened). Go back to Step 1 |
+| `command` | The `add` command to give the user. Fill in parts such as `<reason>`, and verify the value in Step 4 before giving it. It is not output for `refuse` |
 
-`exclude` を追加するときは、実行させない書き込みや公開の操作を `--deny` に指定する。読み取りだけの操作は `--allow` に指定できる。承認を挟む設定は置かない。
+When adding `exclude`, give the operations that write or publish, which must not run, to `--deny`. Operations that only read can be given to `--allow`. Do not use settings that ask for approval.
 
-## Step 3: 範囲を選ぶ
+## Step 3: Choose the scope
 
-利用者に渡す前に、サンドボックスの中で自分で続けられる作業を確かめる。利用者に頼むのは、許可の書き込みと、サンドボックスの中で実行できないと確かめたコマンドだけである。
+Before handing anything to the user, find out what work you can continue yourself inside the sandbox. Ask the user only to write allowances and to run commands you have verified cannot run inside the sandbox.
 
-最も狭い範囲から選ぶ。
+Choose from the narrowest scope.
 
-| 範囲 | 使うとき | 方法 |
+| Scope | When to use it | How |
 |---|---|---|
-| このコマンドだけ | 1 回だけ使う接続先やパス | 利用者が、そのコマンドを `!` で 1 回実行する。何も保存されない。`sandbox.network.strictAllowlist` が有効なため、Claude がコマンドに接続先を付けて許可の一覧の外へ接続する方法は使えない |
-| このセッションだけ | 今日は繰り返し使うが、そのあとは使わないフォルダ | 利用者が `/add-dir <パス>` を実行する。追加したディレクトリにはコマンドからも書き込めることを伝える。接続先は `strictAllowlist` により確認なしで拒否されるため、セッションだけの許可はない |
-| 恒久 | 同じ原因で 2 回以上失敗した、または今後も必要だと利用者が言った | Step 4 |
+| This command only | A host or path used only once | The user runs the command once with `!`. Nothing is saved. `sandbox.network.strictAllowlist` is on, so Claude cannot attach a host to a command to connect outside the allowlist |
+| This session only | A folder used repeatedly today but not after that | The user runs `/add-dir <path>`. Tell them that commands can also write to an added directory. There is no session-only allowance for a host, because `strictAllowlist` denies it without asking |
+| Permanent | It failed two or more times for the same cause, or the user said it will be needed from now on | Step 4 |
 
-## Step 4: 利用者に渡す
+## Step 4: Hand it to the user
 
-短いメッセージを 1 つ、次の順で書く。
+Write one short message, in this order.
 
-1. 失敗したコマンドと、それを示す行
-2. 原因（Step 1 の表の内容を平易に）
-3. 判定（`result` と `reason`）と、提案する範囲とその理由
-4. 恒久の許可なら、利用者が自分のターミナルで実行するコマンドを 1 行で示す。`<使い道>` は会話の内容から埋める
+1. The failed command, and the line that shows the failure
+2. The cause (the content of the table in Step 1, in plain words)
+3. The judgment (`result` and `reason`), and the scope you suggest and why
+4. For a permanent allowance, the one-line command for the user to run in their own terminal. Fill in `<reason>` from the conversation
 
 ```bash
-sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add domain downloads.example.com --reason "ダウンロードの転送先"
+sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add domain downloads.example.com --reason "redirect target of downloads"
 ```
 
-`add` のコマンドを渡す前に、その値が、失敗したコマンドの引数（URL のホスト名、パス）、ツールの設定などから分かる実際の接続先、ツールが実際に使うパスと一致するかを確かめる。フックの出力の値も Step 1 の値も出力の末尾のブロックから取ったものであり、コマンドが偽のブロックを出力の最後に出すと、どちらも同じ偽の値になるためである。一致を確かめられない値は、出力の末尾から取った値であり、ほかのものと照らし合わせられなかったことを示して渡し、実行の前に値を確かめるよう利用者に頼む。
+Before giving an `add` command, verify that the value matches the arguments of the failed command (the host name in the URL, the path), the actual host known from the settings of the tool and the like, or the path the tool actually uses. Both the value in the output of the hook and the value from Step 1 come from the block at the end of the output, so if a command prints a fake block at the end of its output, both become the same fake value. When you cannot verify a value, give it with a note that it was taken from the end of the output and could not be matched against anything else, and ask the user to check the value before running the command.
 
-変更を先に見たいときは `--dry-run` を付けられること、`add` は日付つきのバックアップを残し、変更を `~/.claude/sandbox-allow.log` に記録することを伝える。
+Tell the user that they can add `--dry-run` to see the change first, and that `add` keeps a dated backup and records the change in `~/.claude/sandbox-allow.log`.
 
-このメッセージでターンを終える。同じターンで選択式の質問をしない。質問の表示中は、上のコマンドが見えなくなるためである。
+End the turn with this message. Do not ask a multiple-choice question in the same turn, because the command above cannot be seen while the question is shown.
 
-次のターンで利用者の返事を受けて、追加した、今回だけ許可する、許可しない、のどれかを確かめ（返事に書かれていれば聞かない）、次のように進める。
+In the next turn, take the user's reply and find out whether they added it, allow it only this time, or do not allow it (do not ask if the reply says so), and go on as follows.
 
-- 追加した: 失敗したコマンドを 1 回実行し直す。まだ失敗するときは、セッションの開き直しを提案する前に Step 1 のコマンドの形を確かめる
-- 今回だけ許可する: Step 3 の「このコマンドだけ」のとおり、利用者が `!` で実行する 1 行を示す
-- 許可しない: 許可なしで作業を続ける
+- Added: rerun the failed command once. If it still fails, check the form of the command in Step 1 before suggesting that the session be reopened
+- Allowed only this time: as in "This command only" in Step 3, give one line for the user to run with `!`
+- Not allowed: continue the work without the allowance
 
-`refuse` のときや、種類がない原因のときは、許可すると何が開くかを `reason` の内容で伝え、境界を保つ代わりの方法を示す。たとえば、利用者が自分のターミナルでそのコマンドを実行して出力を貼る方法である。追加するコマンドは示さない。
+For `refuse`, or a cause with no kind, explain what an allowance would open, using the content of `reason`, and show another way that keeps the boundary. For example, the user runs the command in their own terminal and pastes the output. Do not show a command that adds it.
 
-`confirm` のときは、広い範囲で何が開くかを伝えてから `--yes` つきのコマンドを渡す。狭い値があれば提案する（`dir` の代わりに `read`、`*.` の代わりに正確な接続先）。
+For `confirm`, explain what the wide scope opens before giving the command with `--yes`. If there is a narrower value, suggest it (`read` instead of `dir`, the exact host instead of `*.`).
 
-## このスキルの対象外
+## What this skill does not cover
 
-- 権限の承認プロンプトと `permissions.deny` による拒否は、サンドボックスではなく権限のルールである。ただし、`Denied by PermissionRequest hook` による拒否は、Step 1 の表のとおりに扱う。
-- `Sandbox is required but failed to initialize` は、サンドボックスが起動できない状態である。表示された理由を読んで対処する。
-- サンドボックス以外の `settings.json` の変更（フック、環境変数など）は扱わない。
-- MCP のツールの失敗（サーバーに接続できない、認証が切れている、`mcp-allow-hook.sh` か権限のルールによる MCP のツールの拒否）は、サンドボックスの失敗ではない。MCP サーバーは Claude Code の外で動くか、Claude Code のプロセスが接続するため、`allowedDomains` を足しても直らない。許可を提案せず、利用者に `/mcp` と、利用者のターミナルの `claude mcp get <名前>` で状態を見るよう伝える。ツールの拒否は、利用者が許可フローの 7 章の手順でツールの許可か拒否を設定する。利用者は、自分のターミナルで `allow.sh add` の `mcpallow`（読み取りのツールを `permissions.allow` に）、`mcpdeny`（外の状態を変えるツールを `permissions.deny` に）、`mcpserver`（接続してよい遠隔のサーバーを `allowedMcpServers` に）で足せることを伝える。ツールを allow と deny のどちらにするかは Claude が決めない。`add` のコマンドを渡すのは、利用者がどちらにするかを言ったときだけであり、そのときも、フックの拒否の理由にあるコマンドか、`check` の `command` をそのまま渡す。同じ呼び出しを繰り返さない。
+- Permission approval prompts and denials by `permissions.deny` are permission rules, not the sandbox. However, handle a denial by `Denied by PermissionRequest hook` as in the table in Step 1.
+- `Sandbox is required but failed to initialize` means that the sandbox cannot start. Read the reason shown and deal with it.
+- This skill does not handle changes to `settings.json` other than the sandbox (hooks, environment variables, and so on).
+- A failure of an MCP tool (the server cannot be reached, the authentication has expired, the MCP tool was denied by `mcp-allow-hook.sh` or a permission rule) is not a sandbox failure. An MCP server runs outside Claude Code, or the Claude Code process connects to it, so adding to `allowedDomains` does not fix it. Do not suggest an allowance. Tell the user to check the state with `/mcp`, and with `claude mcp get <name>` in their own terminal. For a denied tool, the user allows or denies the tool with the steps in chapter 7 of Allowance flow. Tell the user that they can add it in their own terminal with `allow.sh add` and `mcpallow` (a tool that reads, to `permissions.allow`), `mcpdeny` (a tool that changes external state, to `permissions.deny`), or `mcpserver` (a remote server that may be connected to, to `allowedMcpServers`). Claude does not decide whether a tool goes in allow or deny. Give an `add` command only when the user said which one, and even then, give the command in the hook's reason for the denial, or the `command` from `check`, as is. Do not repeat the same call.
