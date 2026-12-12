@@ -186,4 +186,19 @@ done
 assert_empty "profile.sh: 変数の直後に ASCII 以外の文字を置かない" \
     "$(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~]' "$PROFILE_SCRIPT" | LC_ALL=C grep -vE '^[0-9]+:[[:space:]]*#')"
 
+# スキルの文書。
+PROFILE_SKILL=$(cat skills/airlock-profile/SKILL.md 2>/dev/null)
+assert_eq "SKILL.md（airlock-profile）: name" "name: airlock-profile" "$(sed -n '2p' skills/airlock-profile/SKILL.md 2>/dev/null)"
+for stage in "段階 1: 対象を決める" "段階 2: 材料を集める" "段階 3: 案を作る" "段階 4: 検査する" "段階 5: 保存と導入（利用者）" "段階 6: 確かめる"; do
+    assert_contains "SKILL.md（airlock-profile）: $stage がある" "$PROFILE_SKILL" "## $stage"
+done
+for command in "check /" "save /" "show " "candidates"; do
+    assert_contains "SKILL.md（airlock-profile）: $command の呼び方を示す" "$PROFILE_SKILL" "sh ~/.claude/skills/airlock-profile/scripts/profile.sh $command"
+done
+assert_contains "SKILL.md（airlock-profile）: Claude は expect の値を示さない" "$PROFILE_SKILL" "Claude は \`expect:\` の値を示さない"
+for file in config/profiles/*.json; do
+    name=$(basename "$file" .json)
+    assert_contains "SKILL.md（airlock-profile）: 使えない名前に $name を挙げる" "$(printf '%s\n' "$PROFILE_SKILL" | grep '同梱の名前')" "\`$name\`"
+done
+
 rm -rf "$PROFILE_WORK"
