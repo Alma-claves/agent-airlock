@@ -69,6 +69,31 @@ assert_eq "notes: その版の中身だけを出す" "### Added
 assert_eq "notes: 前の版の中身も出せる" "- First version" "$(release_run notes 0.1.0)"
 release_run notes 0.1 >/dev/null 2>&1
 assert_eq "notes: 番号の一部には一致しない" 1 "$?"
+# 途中で失敗したときは、3 つのファイルのどれも変えず、一時ファイルも残さない。
+release_state() {
+    cat "$RELEASE_REPO/VERSION" "$RELEASE_REPO/CHANGELOG.md" "$RELEASE_REPO/docs/ja/CHANGELOG.md"
+    find "$RELEASE_REPO" -name '*.new'
+}
+cp "$RELEASE_REPO/CHANGELOG.md" "$RELEASE_WORK/released.md"
+sed 's/^## Unreleased$/## Unreleased\
+\
+- Another feature/' "$RELEASE_WORK/released.md" > "$RELEASE_REPO/CHANGELOG.md"
+before=$(release_state)
+release_run prepare 0.11.0 >/dev/null 2>&1
+assert_eq "prepare: 日本語版に未リリースの中身がなければ終了コード 1" 1 "$?"
+assert_eq "prepare: 日本語版に中身がなければ何も変えない" "$before" "$(release_state)"
+cp "$RELEASE_REPO/docs/ja/CHANGELOG.md" "$RELEASE_WORK/released.ja.md"
+sed 's/^## 未リリース$/## 未リリース\
+\
+- 別の機能/' "$RELEASE_WORK/released.ja.md" > "$RELEASE_REPO/docs/ja/CHANGELOG.md"
+before=$(release_state)
+chmod 555 "$RELEASE_REPO/docs/ja"
+release_run prepare 0.11.0 >/dev/null 2>&1
+assert_eq "prepare: 日本語版に書き込めなければ終了コード 1" 1 "$?"
+chmod 755 "$RELEASE_REPO/docs/ja"
+assert_eq "prepare: 日本語版に書き込めなければ何も変えない" "$before" "$(release_state)"
+cp "$RELEASE_WORK/released.md" "$RELEASE_REPO/CHANGELOG.md"
+cp "$RELEASE_WORK/released.ja.md" "$RELEASE_REPO/docs/ja/CHANGELOG.md"
 release_run prepare 0.11.0 >/dev/null 2>&1
 assert_eq "prepare: 未リリースの中身がなければ終了コード 1" 1 "$?"
 assert_eq "prepare: 中身がなければ VERSION を変えない" 0.10.0 "$(cat "$RELEASE_REPO/VERSION")"

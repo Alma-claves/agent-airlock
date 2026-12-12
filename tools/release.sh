@@ -67,9 +67,16 @@ prepare() {
     day=$(date +%F) || die "cannot get the date"
     updated=$(with_release "$CHANGELOG_FILE" "$UNRELEASED" "$1 - $day") || die "cannot read CHANGELOG"
     japanese=$(with_release "$JAPANESE_FILE" "$JAPANESE_UNRELEASED" "$1 - $day") || die "cannot read docs/ja/CHANGELOG.md"
-    printf '%s\n' "$updated" > "$CHANGELOG_FILE" || die "cannot write to CHANGELOG"
-    printf '%s\n' "$japanese" > "$JAPANESE_FILE" || die "cannot write to docs/ja/CHANGELOG.md"
-    printf '%s\n' "$1" > "$VERSION_FILE" || die "cannot write to VERSION"
+    # 一部だけが新しい版にならないよう、すべてを一時ファイルに書けてから置き換える。
+    if ! printf '%s\n' "$updated" 2>/dev/null > "$CHANGELOG_FILE.new" \
+        || ! printf '%s\n' "$japanese" 2>/dev/null > "$JAPANESE_FILE.new" \
+        || ! printf '%s\n' "$1" 2>/dev/null > "$VERSION_FILE.new"; then
+        rm -f "$CHANGELOG_FILE.new" "$JAPANESE_FILE.new" "$VERSION_FILE.new"
+        die "cannot write the new files. Nothing was changed"
+    fi
+    for file in "$CHANGELOG_FILE" "$JAPANESE_FILE" "$VERSION_FILE"; do
+        mv "$file.new" "$file" || die "cannot replace $file. Restore the files with git"
+    done
     printf 'version: %s -> %s\n' "$current" "$1"
 }
 
