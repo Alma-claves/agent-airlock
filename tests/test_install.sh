@@ -22,8 +22,9 @@ output=$(install_run --os Linux)
 assert_eq "新規: 成功する" 0 "$?"
 assert_eq "新規: 設定を作る" true "$(jq -r .sandbox.enabled "$INSTALL_SETTINGS")"
 assert_eq "新規: 標準の deny を入れる" "$(jq '.permissions.deny | length' config/base.json)" "$(jq '.permissions.deny | length' "$INSTALL_SETTINGS")"
-assert_eq "新規: 変更ありと示す" yes "$(install_field "$output" settings_changed)"
-assert_contains "新規: MCP のツールが allow に挙げるまで止まることを知らせる" "$(install_field "$output" notice)" "permissions.allow"
+assert_contains "新規: 項目ごとに加えた件数を示す" "$output" "  permissions.deny: $(jq '.permissions.deny | length' config/base.json) added"
+assert_contains "新規: MCP のツールが許可するまで止まることを知らせる" "$output" "MCP tools stay blocked until you allow them"
+assert_empty "新規: 120 文字を超える行を出さない" "$(printf '%s\n' "$output" | grep -v "$INSTALL_HOME" | grep -E '.{121}')"
 assert_eq "新規: MCP のフックを登録する" 1 \
     "$(jq '[.hooks.PreToolUse[]? | select(.matcher == "mcp__.*" and (.hooks[0].command | contains("mcp-allow-hook.sh")))] | length' "$INSTALL_SETTINGS")"
 if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/mcp-allow-hook.sh" ]; then pass; else fail "新規: MCP のフックを置く"; fi
@@ -33,13 +34,13 @@ if [ -f "$INSTALL_HOME/.claude/rules/agent-airlock/sandbox.md" ]; then pass; els
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "新規: スキル mcp-onboard を置く"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/scripts/apply-list.sh" ]; then pass; else fail "新規: 一覧を書き込むスクリプトを置く"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/.agent-airlock-managed" ]; then pass; else fail "新規: スキル mcp-onboard に目印を置く"; fi
-assert_contains "新規: MCP の知らせでスキル mcp-onboard を案内する" "$(install_field "$output" notice)" "mcp-onboard"
+assert_contains "新規: MCP の知らせで文書を案内する" "$output" "docs/allowance-flow.md, section 7"
 
 # やり直しても変わらない。
 before=$(cat "$INSTALL_SETTINGS")
 output=$(install_run --os Linux)
 assert_eq "再実行: 成功する" 0 "$?"
-assert_eq "再実行: 変更なしと示す" no "$(install_field "$output" settings_changed)"
+assert_contains "再実行: 変更なしと示す" "$output" "  No changes"
 assert_eq "再実行: 設定が変わらない" "$before" "$(cat "$INSTALL_SETTINGS")"
 assert_empty "再実行: 重複がない" "$(jq -r '.permissions.deny | group_by(.) | map(select(length > 1)) | .[][0]' "$INSTALL_SETTINGS")"
 assert_eq "再実行: フックが増えない" 1 "$(jq '.hooks.PostToolUseFailure | length' "$INSTALL_SETTINGS")"
@@ -67,9 +68,12 @@ if [ -e "$INSTALL_HOME/.claude/skills/sandbox-allow/stale" ]; then fail "再実�
 install_home_reset 2
 output=$(install_run --os Linux --dry-run)
 assert_eq "dry-run: 成功する" 0 "$?"
-assert_contains "dry-run: 差分を示す" "$output" '"enabled": true'
-assert_contains "dry-run: スキル mcp-onboard の配置先を示す" "$output" "would_install: $INSTALL_HOME/.claude/skills/mcp-onboard"
-assert_contains "dry-run: MCP のツールが allow に挙げるまで拒否されることを知らせる" "$(install_field "$output" notice)" "mcp-allow-hook.sh が呼び出しを拒否します"
+assert_contains "dry-run: 書き込まないと示す" "$output" "(dry run: nothing will be written)"
+assert_contains "dry-run: 加える値を項目ごとに示す" "$output" "  sandbox.enabled
+    + true"
+assert_contains "dry-run: 加える値をすべて示す" "$output" "    + Bash(git rebase *)"
+assert_contains "dry-run: スキル mcp-onboard の配置を示す" "$output" "  skills/mcp-onboard"
+assert_contains "dry-run: 次にすることを示す" "$output" "Next: run the same command without --dry-run."
 if [ -e "$INSTALL_HOME/.claude" ]; then fail "dry-run: 何も作らない"; else pass; fi
 
 # プロファイル。
@@ -85,6 +89,16 @@ install_home_reset 4
 install_run --os Darwin --profile node >/dev/null
 assert_contains "OS: macOS では ~/Library を残す" "$(jq -c .sandbox.filesystem "$INSTALL_SETTINGS")" "Library"
 assert_eq "OS: macOS では macos を自動で入れる" '["com.apple.trustd.agent"]' "$(jq -c .sandbox.network.allowMachLookup "$INSTALL_SETTINGS")"
+
+# 同じプロファイルは、繰り返し選んでも 1 回だけ使う。
+install_run --os Darwin --profile macos,node,node >/dev/null
+assert_eq "プロファイル: 重複を除いて台帳に記録する" '["macos","node"]' "$(jq -c .profiles "$INSTALL_HOME/.claude/agent-airlock.manifest.json")"
+
+# --home の相対パス。設定がすでにあるときも、同じ場所を使う。
+INSTALL_ROOT=$(pwd -P)
+(cd "$INSTALL_WORK" && "$TEST_SHELL" "$INSTALL_ROOT/install.sh" --home "${INSTALL_HOME##*/}" --os Linux) >/dev/null
+assert_eq "--home: 相対パスでも成功する" 0 "$?"
+assert_eq "--home: 相対パスでも同じ設定を変える" null "$(jq -c .sandbox.network.allowMachLookup "$INSTALL_SETTINGS")"
 
 install_home_reset 5
 install_run --os Linux --profile nosuch >/dev/null 2>&1
@@ -112,7 +126,7 @@ assert_eq "マージ: 既存の値を先頭に保つ" internal.example.com "$(jq
 assert_eq "マージ: 同じ値を重複させない" 1 "$(jq '[.sandbox.network.allowedDomains[] | select(. == "github.com")] | length' "$INSTALL_SETTINGS")"
 assert_contains "マージ: 既存の allow を保つ" "$(jq -c .permissions.allow "$INSTALL_SETTINGS")" "Bash(ls *)"
 assert_contains "マージ: ask があれば警告する" "$output" "permissions.ask"
-backup=$(install_field "$output" backup)
+backup=$(install_field "$output" "  Backup")
 assert_eq "マージ: バックアップに元の内容が残る" "$original" "$(cat "$backup")"
 
 # 値が食い違うときは止める。
@@ -184,11 +198,13 @@ assert_contains "jq なし: 案内する" "$output" "jq"
 install_home_reset 13
 install_run --os Linux >/dev/null
 output=$(install_run --uninstall --dry-run)
-assert_contains "解除の dry-run: mcp-onboard を除くと示す" "$output" "would_delete: $INSTALL_HOME/.claude/skills/mcp-onboard"
+assert_contains "解除の dry-run: mcp-onboard を除くと示す" "$output" "  - skills/mcp-onboard"
+assert_contains "解除の dry-run: 除く値をすべて示す" "$output" "    - Bash(git rebase *)"
 if [ -d "$INSTALL_HOME/.claude/skills/mcp-onboard" ]; then pass; else fail "解除の dry-run: mcp-onboard を残す"; fi
 output=$(install_run --uninstall)
 assert_eq "解除: 成功する" 0 "$?"
-assert_contains "解除: mcp-onboard を除いたと示す" "$output" "deleted: $INSTALL_HOME/.claude/skills/mcp-onboard"
+assert_contains "解除: mcp-onboard を除いたと示す" "$output" "  - skills/mcp-onboard"
+assert_contains "解除: 除いた件数を示す" "$output" "  permissions.deny: $(jq '.permissions.deny | length' config/base.json) removed"
 if [ -e "$INSTALL_HOME/.claude/skills/mcp-onboard" ]; then fail "解除: mcp-onboard を除く"; else pass; fi
 if [ -e "$INSTALL_HOME/.claude/skills/sandbox-allow" ]; then fail "解除: sandbox-allow も除く"; else pass; fi
 
@@ -196,8 +212,11 @@ if [ -e "$INSTALL_HOME/.claude/skills/sandbox-allow" ]; then fail "解除: sandb
 install_home_reset 14
 install_run --os Linux >/dev/null
 rm -f "$INSTALL_HOME/.claude/skills/mcp-onboard/.agent-airlock-managed"
+output=$(install_run --uninstall --dry-run 2>&1)
+assert_contains "解除の dry-run: 目印のない mcp-onboard は残すと示す" "$output" "skills/mcp-onboard was not installed by this tool, so it is kept"
+assert_not_contains "解除の dry-run: 目印のない mcp-onboard を除くと示さない" "$output" "  - skills/mcp-onboard"
 output=$(install_run --uninstall 2>&1)
-assert_contains "解除: 目印のない mcp-onboard は残すと示す" "$output" "skills/mcp-onboard はこのツールが置いたものではないため、残します"
+assert_contains "解除: 目印のない mcp-onboard は残すと示す" "$output" "skills/mcp-onboard was not installed by this tool, so it is kept"
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "解除: 目印のない mcp-onboard を残す"; fi
 
 rm -rf "$INSTALL_WORK"

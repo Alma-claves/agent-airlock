@@ -22,7 +22,7 @@ die() {
 
 usage_error() {
     die "$1
-使い方: sh tools/release.sh prepare X.Y.Z | notes X.Y.Z | check-tag vX.Y.Z" 2
+Usage: sh tools/release.sh prepare X.Y.Z | notes X.Y.Z | check-tag vX.Y.Z" 2
 }
 
 # 第 1 引数が X.Y.Z（0 で始まる 2 桁以上の数を含まない）なら真を返す。
@@ -49,33 +49,33 @@ section() {
 }
 
 prepare() {
-    current=$(cat "$VERSION_FILE") || die "VERSION を読めない"
-    is_newer "$1" "$current" || die "$1 は今の版（${current}）より新しくない"
-    section "$UNRELEASED" >/dev/null || die "CHANGELOG の「${UNRELEASED}」に中身がない"
-    day=$(date +%F) || die "日付を取れない"
+    current=$(cat "$VERSION_FILE") || die "cannot read VERSION"
+    is_newer "$1" "$current" || die "$1 is not newer than the current version (${current})"
+    section "$UNRELEASED" >/dev/null || die "CHANGELOG has nothing under ${UNRELEASED}"
+    day=$(date +%F) || die "cannot get the date"
     updated=$(awk -v title="## $UNRELEASED" -v release="## $1 - $day" '
         { print }
-        $0 == title { print ""; print release }' "$CHANGELOG_FILE") || die "CHANGELOG を読めない"
-    printf '%s\n' "$updated" > "$CHANGELOG_FILE" || die "CHANGELOG に書き込めない"
-    printf '%s\n' "$1" > "$VERSION_FILE" || die "VERSION に書き込めない"
+        $0 == title { print ""; print release }' "$CHANGELOG_FILE") || die "cannot read CHANGELOG"
+    printf '%s\n' "$updated" > "$CHANGELOG_FILE" || die "cannot write to CHANGELOG"
+    printf '%s\n' "$1" > "$VERSION_FILE" || die "cannot write to VERSION"
     printf 'version: %s -> %s\n' "$current" "$1"
 }
 
 check_tag() {
-    version=$(cat "$VERSION_FILE") || die "VERSION を読めない"
-    [ "$1" = "v$version" ] || die "タグ $1 が VERSION（${version}）と合わない"
-    section "$version" >/dev/null || die "CHANGELOG に $version の中身がない"
+    version=$(cat "$VERSION_FILE") || die "cannot read VERSION"
+    [ "$1" = "v$version" ] || die "tag $1 does not match VERSION (${version})"
+    section "$version" >/dev/null || die "CHANGELOG has no entry for $version"
     printf 'tag: %s\n' "$1"
 }
 
-[ $# -eq 2 ] || usage_error "コマンドと値を 1 つずつ指定する"
+[ $# -eq 2 ] || usage_error "give one command and one value"
 case "$1" in
-    prepare | notes) is_version "$2" || die "版の番号は X.Y.Z の形で書く: $2" ;;
+    prepare | notes) is_version "$2" || die "write the version as X.Y.Z: $2" ;;
     check-tag) ;;
-    *) usage_error "不明なコマンド: $1" ;;
+    *) usage_error "unknown command: $1" ;;
 esac
 case "$1" in
     prepare) prepare "$2" ;;
-    notes) section "$2" || die "CHANGELOG に $2 の中身がない" ;;
+    notes) section "$2" || die "CHANGELOG has no entry for $2" ;;
     check-tag) check_tag "$2" ;;
 esac

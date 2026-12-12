@@ -16,15 +16,15 @@ assert_eq "問いのフック: イベント名を返す" PermissionRequest "$(pr
 assert_eq "問いのフック: 自動承認のモードの Bash の問いを拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
 
 message=$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.message)
-assert_eq "問いのフック: 拒否の文を短い決まった文にする" "承認プロンプトの代わりに拒否しました。ルールの『拒否される形のコマンド』に従って書き直すか、利用者が ! で実行する 1 行を示してください。" "$message"
-assert_contains "問いのフック: ルールの節を示す" "$message" "『拒否される形のコマンド』"
-assert_contains "問いのフック: 利用者の実行を案内する" "$message" "! で実行する 1 行"
-assert_not_contains "問いのフック: 提案がなければ判定しない" "$message" "判定しました"
+assert_eq "問いのフック: 拒否の文を短い決まった文にする" "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under 拒否される形のコマンド, or give the user one line to run with !." "$message"
+assert_contains "問いのフック: ルールの節を示す" "$message" "under 拒否される形のコマンド"
+assert_contains "問いのフック: 利用者の実行を案内する" "$message" "one line to run with !"
+assert_not_contains "問いのフック: 提案がなければ判定しない" "$message" "were judged"
 assert_contains "ルール: 拒否の文が示す節がある" "$(cat rules/sandbox.md)" "### 拒否される形のコマンド"
 fallback=$(sed -n "s/^FALLBACK_DENY='\(.*\)'\$/\1/p" "$PROMPT_HOOK")
 assert_eq "問いのフック: 固定の文も拒否する" deny "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.behavior)"
-assert_contains "問いのフック: 固定の文もルールの節を示す" "$fallback" "『拒否される形のコマンド』"
-assert_contains "問いのフック: 固定の文は組み立てられなかったと示す" "$fallback" "組み立てられませんでした"
+assert_contains "問いのフック: 固定の文もルールの節を示す" "$fallback" "under 拒否される形のコマンド"
+assert_contains "問いのフック: 固定の文は組み立てられなかったと示す" "$fallback" "could not be built"
 
 for mode in default acceptEdits plan dontAsk bypassPermissions; do
     assert_empty "問いのフック: $mode では何もしない" "$(prompt_run "$(prompt_request "$mode")")"
@@ -62,7 +62,7 @@ output=$(jq -cn '{tool_name: "Bash", permission_mode: "auto", tool_input: {comma
     | HOME=$PROMPT_HOME "$TEST_SHELL" "$PROMPT_HOOK" | jq -r .hookSpecificOutput.decision.message)
 assert_contains "問いのフック: 3 件目までは判定する" "$output" "dir /opt/d3:"
 assert_not_contains "問いのフック: 判定は 3 件までにする" "$output" "/opt/d4"
-assert_contains "問いのフック: 判定しなかった提案の数を示す" "$output" "ほかに 1 件の提案は判定していません（判定は 3 件まで）"
+assert_contains "問いのフック: 判定しなかった提案の数を示す" "$output" "1 more suggestion(s) not judged (limit: 3)."
 output=$(printf '%s' '{"tool_name":"Bash","permission_mode":"auto","permission_suggestions":"broken"}' | "$TEST_SHELL" "$PROMPT_HOOK")
 assert_eq "問いのフック: 提案の形が不正でも拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
 rm -rf "$PROMPT_HOME"

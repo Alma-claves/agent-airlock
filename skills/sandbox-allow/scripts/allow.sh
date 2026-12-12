@@ -65,9 +65,9 @@ PROTECTED_PATHS="$CREDENTIAL_PATHS:$STARTUP_PATHS:.claude:.claude.json:${SANDBOX
 # write と dir で断る、ホームの外のシステムの場所（小文字）。書き込めると、利用者やシステムが動かすプログラムと
 # 設定を書き換えられる。
 SYSTEM_PATHS="/etc:/private/etc:/usr:/bin:/sbin:/system:/library:/applications:/opt/homebrew:/opt/local"
-USAGE_MESSAGE="使い方: allow.sh check|add KIND VALUE [オプション]"
+USAGE_MESSAGE="Usage: allow.sh check|add KIND VALUE [options]"
 # 判定に使う処理が失敗したときの理由。
-CANNOT_JUDGE="判定に使う処理が失敗したため、確かめられない"
+CANNOT_JUDGE="A step needed for the check failed, so it cannot be verified"
 
 RESULT=""
 REASON=""
@@ -132,7 +132,7 @@ protected_list() {
 # 偽を返す。
 prepare_protected() {
     if [ -z "$REAL_HOME" ]; then
-        verdict refuse "ホームディレクトリのシンボリックリンクを解決できない"
+        verdict refuse "Cannot resolve the symlinks of the home directory"
         return 1
     fi
     if ! HOME_LOWER=$(sa_lower "$HOME_DIR") || [ -z "$HOME_LOWER" ] \
@@ -141,14 +141,14 @@ prepare_protected() {
         return 1
     fi
     if ! PROTECTED_LIST=$(protected_list) || [ -z "$PROTECTED_LIST" ]; then
-        verdict refuse "保護対象のパスの一覧を作れない"
+        verdict refuse "Cannot build the list of protected paths"
         return 1
     fi
     # 保護対象のパスに ASCII 以外の文字があると、重なるかの比べを確かめられない。一覧はホームとその実体から
     # 作るため、ホームのパスに ASCII 以外の文字があるときも、ここで断る。小文字にする処理は ASCII 以外の
     # バイトを変えないため、小文字にした一覧で確かめる。
     if ! sa_each "$SA_NL" sa_is_printable_ascii "$PROTECTED_LIST"; then
-        verdict refuse "保護対象のパス（ホームとその実体を含む）に ASCII の印字できる文字以外の文字があり、保護対象に重なるかを確かめられない"
+        verdict refuse "A protected path (including the home directory and its real path) has a character outside printable ASCII, so overlap cannot be ruled out"
         return 1
     fi
 }
@@ -181,12 +181,12 @@ path_is_refused() {
         return 0
     fi
     if touches_protected "$lowered"; then
-        verdict refuse "認証情報、起動時に実行されるファイル、Claude Code の設定のいずれかに触れる（$1）"
+        verdict refuse "Touches credentials, startup files, or Claude Code settings ($1)"
         return 0
     fi
     for home in "$HOME_LOWER" "$REAL_HOME_LOWER"; do
         if sa_is_within "$home" "$lowered"; then
-            verdict refuse "範囲が広すぎる（ホームディレクトリの全体か、その親）"
+            verdict refuse "Too broad (the whole home directory or a parent of it)"
             return 0
         fi
     done
@@ -198,20 +198,20 @@ path_is_refused() {
 expand_path() {
     case "$1" in
         *\** | *\?* | *\[* | *\]* | *\{* | *\}*)
-            verdict refuse "パスにワイルドカードは使えない"
+            verdict refuse "Wildcards are not allowed in a path"
             return 1
             ;;
     esac
     case "/$1/" in
         */../*)
-            verdict refuse "パスに .. は使えない"
+            verdict refuse ".. is not allowed in a path"
             return 1
             ;;
     esac
     # 展開されうる文字か前後の空白を含む値は、Claude Code がどう読むかを確かめていないため、
     # 保護対象に重なるかを確かめられない（問いのフックと同じ集合。lib.sh の sa_is_unreproducible）。
     if sa_is_unreproducible "$1"; then
-        verdict refuse "パスに展開されうる文字（\$ % \` \\）か前後の空白があり、保護対象に重なるかを確かめられない"
+        verdict refuse "The path has a character that could be expanded (\$ % \` \\) or surrounding spaces, so overlap with protected paths cannot be ruled out"
         return 1
     fi
     case "$1" in
@@ -219,7 +219,7 @@ expand_path() {
         "~/"*) EXPANDED="$HOME_DIR/${1#"~/"}" ;;
         /*) EXPANDED=$1 ;;
         *)
-            verdict refuse "パスは / で始まる絶対パスか、~/ で始まるホームからのパスで書く"
+            verdict refuse "Write an absolute path starting with / or a home path starting with ~/"
             return 1
             ;;
     esac
@@ -232,31 +232,31 @@ judge_path() {
         return
     fi
     if ! resolved=$(sa_resolve "$EXPANDED") || [ -z "$resolved" ]; then
-        verdict refuse "シンボリックリンクを解決できない"
+        verdict refuse "Cannot resolve the symlinks"
         return
     fi
     # 判定するパスに ASCII 以外の文字があると、保護対象に重なるかの比べを確かめられない（lib.sh の sa_lower の説明）。
     if ! sa_is_printable_ascii "$normalized" || ! sa_is_printable_ascii "$resolved"; then
-        verdict refuse "パスに ASCII の印字できる文字以外の文字があり、保護対象に重なるかを確かめられない"
+        verdict refuse "The path has a character outside printable ASCII, so overlap with protected paths cannot be ruled out"
         return
     fi
     # /System/Volumes/Data の下は、/ の下と同じ場所を違う書き方で指す（lib.sh の sa_is_data_volume_alias）。
     if sa_is_data_volume_alias "$normalized" || sa_is_data_volume_alias "$resolved"; then
-        verdict refuse "/System/Volumes/Data の下のパスは、/ の下と同じ場所を指すため、保護対象に重なるかを確かめられない。/ の下の書き方で書く"
+        verdict refuse "Paths under /System/Volumes/Data are aliases of paths under /, so overlap with protected paths cannot be ruled out. Write the path under /"
         return
     fi
     prepare_protected || return
     for candidate in "$normalized" "$resolved"; do
         path_is_refused "$candidate" && return
         if [ "$1" != read ] && touches_system "$candidate"; then
-            verdict refuse "システムの場所（${candidate}）に触れる。書き込めると、利用者やシステムが動かすプログラムと設定を書き換えられる"
+            verdict refuse "Touches a system location (${candidate}). Write access would allow replacing programs and settings that you or the system run"
             return
         fi
     done
     if [ "$1" = dir ]; then
-        verdict confirm "追加したディレクトリには、サンドボックスの中のコマンドからも書き込める。読むだけなら read で追加する"
+        verdict confirm "Sandboxed commands can also write to an added directory. If reading is enough, add it with read"
     else
-        verdict ok "許可しないものに当たらない"
+        verdict ok "Matches nothing that is refused"
     fi
 }
 
@@ -275,60 +275,60 @@ judge_domain() {
     JUDGED_VALUE=$host
     case "$host" in
         *://* | */* | *:*)
-            verdict refuse "ホスト名だけを書く（スキーム、パス、ポートを付けない）"
+            verdict refuse "Write only the host name (no scheme, path, or port)"
             return
             ;;
         "" | "*")
-            verdict refuse "すべての接続先を許可してしまう"
+            verdict refuse "Would allow every host"
             return
             ;;
         localhost)
-            verdict refuse "localhost は allowLocalBinding で扱う"
+            verdict refuse "localhost is controlled by allowLocalBinding"
             return
             ;;
         *[!0-9.]*) ;;
         *)
-            verdict refuse "IP アドレスではなくホスト名で書く"
+            verdict refuse "Write a host name, not an IP address"
             return
             ;;
     esac
     name=${host#"*."}
     if ! is_valid_host "$name"; then
-        verdict refuse "ホスト名として正しくない（ワイルドカードは先頭の *. だけ）"
+        verdict refuse "Not a valid host name (a wildcard is allowed only as a leading *.)"
         return
     fi
     if [ "${name%.*}" = "$name" ] && [ "$name" = "$host" ]; then
-        verdict refuse "ドットのない名前は、検索するドメインを付けて内部のホストとして解決されうる"
+        verdict refuse "A name without a dot can resolve to an internal host through the search domain"
         return
     fi
     last_label=${name##*.}
     case "$last_label" in
         localhost)
-            verdict refuse "localhost は allowLocalBinding で扱う"
+            verdict refuse "localhost is controlled by allowLocalBinding"
             return
             ;;
         internal | local | localdomain | lan | home | intranet | corp | arpa)
-            verdict refuse "内部の名前（.${last_label}）は、クラウドのメタデータや社内のホストを指しうる"
+            verdict refuse "An internal name (.${last_label}) can point to cloud metadata or a private host"
             return
             ;;
         0x*)
-            verdict refuse "IP アドレスではなくホスト名で書く"
+            verdict refuse "Write a host name, not an IP address"
             return
             ;;
         *[!0-9]*) ;;
         *)
-            verdict refuse "IP アドレスではなくホスト名で書く"
+            verdict refuse "Write a host name, not an IP address"
             return
             ;;
     esac
     if [ "$name" = "$host" ]; then
-        verdict ok "許可しないものに当たらない"
+        verdict ok "Matches nothing that is refused"
     elif [ "${name%.*}" = "$name" ]; then
-        verdict refuse "*.$name はトップレベルドメイン全体を許可してしまう"
+        verdict refuse "*.$name would allow a whole top-level domain"
     elif is_shared_hosting "$name"; then
-        verdict confirm "$name のサブドメインをすべて許可する。誰でもサブドメインを持てる共有のホスティングであり、持ち出しの経路になりうる"
+        verdict confirm "Allows every subdomain of $name. Anyone can get a subdomain on this shared hosting, so it can be used to leak data"
     else
-        verdict confirm "$name のサブドメインをすべて許可する"
+        verdict confirm "Allows every subdomain of $name"
     fi
 }
 
@@ -390,16 +390,16 @@ judge_exclude() {
     # macOS は ſ（U+017F）を s と同じ名前として扱うため、ASCII 以外の文字を含むコマンドの名前は、
     # インタープリタかを確かめられない（lib.sh の sa_lower の説明）。
     if ! sa_is_printable_ascii "$pattern"; then
-        verdict refuse "パターンに ASCII の印字できる文字以外の文字があり、どのコマンドかを確かめられない"
+        verdict refuse "The pattern has a character outside printable ASCII, so the command cannot be identified"
         return
     fi
     case "$pattern" in
         "" | "*")
-            verdict refuse "すべてのコマンドをサンドボックスの外で動かしてしまう"
+            verdict refuse "Would run every command outside the sandbox"
             return
             ;;
         *\'* | *\"* | *\`* | *\$* | *\;* | *\|* | *\&* | *\<* | *\>* | *\(* | *\)* | *\\*)
-            verdict refuse "コマンドのパターンとして読めない（引用符や記号を使わない）"
+            verdict refuse "Not readable as a command pattern (do not use quotes or shell symbols)"
             return
             ;;
     esac
@@ -410,35 +410,35 @@ judge_exclude() {
     fi
     case "$first" in
         *\** | *\?* | *\[* | *\]* | *\{* | *\}*)
-            verdict refuse "コマンド名にワイルドカードは使えない"
+            verdict refuse "Wildcards are not allowed in the command name"
             return
             ;;
         *=*)
-            verdict refuse "環境変数の指定で始めない"
+            verdict refuse "Do not start with an environment variable"
             return
             ;;
     esac
     if [ -z "$command_name" ]; then
-        verdict refuse "コマンドのパターンとして読めない"
+        verdict refuse "Not readable as a command pattern"
         return
     fi
     if is_interpreter "$command_name"; then
-        verdict refuse "$command_name はどんな処理でも実行できるため、サンドボックスの外で動かさない"
+        verdict refuse "$command_name can run anything, so it must stay inside the sandbox"
         return
     fi
     case "$first" in
         */*)
-            verdict confirm "$first はパスで指したファイルであり、作業ディレクトリなどにあれば、サンドボックスの中のコマンドで書き換えてからサンドボックスの外で動かせる。書き換えられない場所にあることを確かめる"
+            verdict confirm "$first is a file given by path. If it is in a writable place such as the working directory, a sandboxed command could rewrite it and then run it outside the sandbox. Check that it cannot be rewritten"
             return
             ;;
     esac
     if runs_project_code "$command_name"; then
-        verdict confirm "$command_name は、作業ディレクトリの設定ファイルやビルドの定義に書いた処理を動かせるため、サンドボックスの外で動かすと、その処理もサンドボックスの外で動く"
+        verdict confirm "$command_name runs steps written in config or build files of the working directory, so those steps would also run outside the sandbox"
         return
     fi
     # 外で動くコマンドには、ファイルと通信の制限がかからない。接続先を引数で変えられる道具（curl など）や、
     # ほかのプログラムを起動できる道具（vim、tar など）は数えきれないため、一覧に当たらなくても ok にしない。
-    verdict confirm "$command_name はサンドボックスの外で、ファイルと通信の制限なしに動く。引数で接続先を変えたり、ほかのプログラムを起動したりできないかを確かめる。書き込みや公開の操作は --deny に、それ以外は --allow に指定する"
+    verdict confirm "$command_name would run outside the sandbox with no file or network limits. Check that its arguments cannot change the destination or start other programs. Put write and publish operations in --deny and the rest in --allow"
 }
 
 judge_machlookup() {
@@ -450,22 +450,22 @@ judge_machlookup() {
     case "$name" in
         *.*) ;;
         *)
-            verdict refuse "サービス名を com.apple.trustd.agent のような形で 1 つ書く"
+            verdict refuse "Write one service name such as com.apple.trustd.agent"
             return
             ;;
     esac
     case "$name" in
         *[!A-Za-z0-9.-]* | .* | *. | *..* | -* | *.-*)
-            verdict refuse "サービス名を com.apple.trustd.agent のような形で 1 つ書く（ワイルドカードは使わない）"
+            verdict refuse "Write one service name such as com.apple.trustd.agent (no wildcards)"
             return
             ;;
     esac
-    verdict confirm "$name の動作は、サンドボックスでは制限できない"
+    verdict confirm "The sandbox cannot limit what $name does"
 }
 
 # --- MCP ------------------------------------------------------------------------------------
 
-MCP_FORM_REFUSAL="MCP のツールは mcp__<サーバー>__<ツール> か mcp__<サーバー>__* の形で 1 つ書く（サーバーとツールの名前は英数字と _ . - だけ。mcp__*、mcp__<サーバー>、名前の途中のワイルドカード、括弧、空白は使わない）"
+MCP_FORM_REFUSAL="Write one MCP tool as mcp__<server>__<tool> or mcp__<server>__* (names use only letters, digits, _ . and -; no mcp__*, mcp__<server>, wildcards inside a name, parentheses, or spaces)"
 
 # 第 1 引数が MCP のツールの規則として受け付ける形なら、完全な名前は full、サーバーのすべてのツールは server を
 # 出して真を返す。ほかの形は偽を返す。mcp-allow-hook.sh の MATCH_FILTER が数える形のうち、名前が英数字と _ . - だけの
@@ -529,11 +529,11 @@ judge_mcpallow() {
     fi
     case "$in_deny" in
         yes)
-            verdict refuse "同じ名前が permissions.deny にある。deny は allow より先に評価されるため、allow に足しても通らない。deny から外すかは、利用者が設定ファイルで決める"
+            verdict refuse "The same name is already in permissions.deny. deny is evaluated before allow, so adding it to allow has no effect. The user decides in the settings file whether to remove it from deny"
             return
             ;;
         no) deny_note="" ;;
-        unknown) deny_note="。permissions.deny に同じ名前があるかは、設定ファイルを読めず確かめていない（add のときに確かめる）" ;;
+        unknown) deny_note=". Could not read the settings to see whether the same name is in permissions.deny (add will check)" ;;
         *)
             verdict refuse "$CANNOT_JUDGE"
             return
@@ -543,10 +543,10 @@ judge_mcpallow() {
         # mcp_rule_form はコマンドの置換（サブシェル）で動くため、サーバーの名前はここで取り出す。
         server=${1#mcp__}
         server=${server%%__*}
-        verdict confirm "サーバー ${server} のすべてのツールを、承認なしで通す。サーバーがあとで足した書き込みのツールも通る。サーバーの側の設定で書き込みのツールがないと確かめたときだけ使う（許可フローの 7.4）${deny_note}"
+        verdict confirm "Lets every tool of server ${server} run without approval, including write tools the server adds later. Use it only after checking on the server side that there are no write tools (docs/allowance-flow.md, 7.4)${deny_note}"
         return
     fi
-    verdict confirm "$1 が外の状態を変えない（読み取りだけの）ツールであることを、/mcp のツールの説明で確かめてから足す。外の状態を変えるツールは mcpdeny で permissions.deny に足す${deny_note}"
+    verdict confirm "Before adding $1, check its description in /mcp to be sure it only reads. Add a tool that changes anything with mcpdeny instead${deny_note}"
 }
 
 judge_mcpdeny() {
@@ -556,27 +556,27 @@ judge_mcpdeny() {
         return
     fi
     if [ "$form" = server ]; then
-        verdict refuse "サーバー単位の deny は、allow に挙げた読み取りのツールも拒否する（サンドボックスのルールの原則 16）。外の状態を変えるツールを、完全な名前で 1 つずつ足す"
+        verdict refuse "Denying a whole server would also block the read tools you allowed (docs/sandbox-rules.md, principle 16). Add each tool that changes anything by its full name"
         return
     fi
-    verdict ok "狭める側の変更である。$1 の呼び出しは拒否され、その操作は利用者がサービスの画面で行う"
+    verdict ok "This narrows access. Calls to $1 will be denied, and the user does that work in the service itself"
 }
 
 judge_mcpserver() {
     url=$1
     JUDGED_VALUE=$url
     if ! sa_is_printable_ascii "$url"; then
-        verdict refuse "URL に ASCII の印字できる文字以外の文字がある"
+        verdict refuse "The URL has a character outside printable ASCII"
         return
     fi
     case "$url" in
         *" "* | *\'* | *\"* | *\`* | *\\* | *\$* | *\<* | *\>* | *\{* | *\}* | *\|*)
-            verdict refuse "URL に空白、引用符、記号（\` \\ \$ < > { } |）は使わない"
+            verdict refuse "Do not use spaces, quotes, or the symbols \` \\ \$ < > { } | in the URL"
             return
             ;;
         https://*) ;;
         *)
-            verdict refuse "https:// で始まる遠隔のサーバーの URL だけを扱う。http:// の URL は通信が暗号化されず、localhost で待ち受けるサーバーは、マシンのほかのプログラムが同じポートで待ち受けうるため扱わない。stdio のサーバー（serverCommand）は、利用者が設定ファイルに直接書く"
+            verdict refuse "Only remote server URLs starting with https:// are accepted. http:// is not encrypted, and another program on the machine could listen on a localhost port. For a stdio server (serverCommand), the user edits the settings file directly"
             return
             ;;
     esac
@@ -584,7 +584,7 @@ judge_mcpserver() {
     host=${host%%/*}
     case "$host" in
         "" | "*" | *@*)
-            verdict refuse "URL の接続先のホストを、ワイルドカードだけにせず、利用者の情報（@）を付けずに書く"
+            verdict refuse "The host in the URL must not be only a wildcard and must not include user information (@)"
             return
             ;;
     esac
@@ -601,7 +601,7 @@ judge_mcpserver() {
     case "$name" in
         *.*) ;;
         *)
-            verdict refuse "$host はトップレベルドメイン全体か、すべてのホストに当たる"
+            verdict refuse "$host matches a whole top-level domain or every host"
             return
             ;;
     esac
@@ -611,19 +611,19 @@ judge_mcpserver() {
         return
     fi
     case "$count" in
-        0) list_note="allowedMcpServers はまだないか空であり、足すと、これ以外のすべての MCP サーバーに接続できなくなる。今使っているほかのサーバーも足す" ;;
-        unknown) list_note="allowedMcpServers があるかは、設定ファイルを読めず確かめていない。ないか空なら、足すと、これ以外のすべての MCP サーバーに接続できなくなる。今使っているほかのサーバーも足す" ;;
+        0) list_note="allowedMcpServers is missing or empty, so once this is added every other MCP server stops connecting. Add the other servers you use as well" ;;
+        unknown) list_note="Could not read the settings to see whether allowedMcpServers exists. If it does not, or is empty, every other MCP server stops connecting once this is added. Add the other servers you use as well" ;;
         *[!0-9]* | "")
             verdict refuse "$CANNOT_JUDGE"
             return
             ;;
-        *) list_note="allowedMcpServers にある ${count} 件のサーバーに、このサーバーを加える" ;;
+        *) list_note="Adds this server to the ${count} already in allowedMcpServers" ;;
     esac
     case "$url" in
-        *\**) range_note="* は任意の文字列に一致するため、$url の形に当たるすべての URL のサーバーに接続できる。" ;;
+        *\**) range_note="* matches any text, so every URL that matches $url can be used. " ;;
         *) range_note="" ;;
     esac
-    verdict confirm "$url の MCP サーバーへの接続を認める。${range_note}${list_note}"
+    verdict confirm "Allows connecting to the MCP server at $url. ${range_note}${list_note}"
 }
 
 # 判定して RESULT、REASON、JUDGED_VALUE に入れる。判定の関数が結果を入れずに戻ったときは refuse にする。
@@ -688,9 +688,9 @@ script_display_path() {
 }
 
 add_command() {
-    printf 'sh %s add %s %s --reason %s' "$(script_display_path)" "$KIND" "$(sa_quote "$VALUE")" "$(sa_quote '<使い道>')"
+    printf 'sh %s add %s %s --reason %s' "$(script_display_path)" "$KIND" "$(sa_quote "$VALUE")" "$(sa_quote '<reason>')"
     if [ "$KIND" = exclude ]; then
-        printf ' --deny %s --allow %s' "$(sa_quote '<実行させないパターン>')" "$(sa_quote '<承認なしで実行させるパターン>')"
+        printf ' --deny %s --allow %s' "$(sa_quote '<pattern to deny>')" "$(sa_quote '<pattern to allow>')"
     fi
     if [ "$RESULT" = confirm ]; then
         printf ' --yes'
@@ -725,45 +725,45 @@ check_rule() {
     case "$2" in
         Bash\(*\)) ;;
         *)
-            RULE_ERROR="$1 には Bash(...) の規則かコマンドのパターンを指定する: $2"
+            RULE_ERROR="$1 takes a Bash(...) rule or a command pattern: $2"
             return
             ;;
     esac
     body=${2#Bash(}
     if ! body=$(sa_trim "${body%)}"); then
-        RULE_ERROR="$1 に指定した規則を読めない（${CANNOT_JUDGE}）: $2"
+        RULE_ERROR="cannot read the $1 rule (${CANNOT_JUDGE}): $2"
         return
     fi
     # ASCII 以外の文字を含む規則は、Claude Code が実際のコマンドに一致させるかを確かめられない。--deny では、
     # 効かない規則と一緒に excludedCommands を書き込むことになるため断る。
     if ! sa_is_printable_ascii "$body"; then
-        RULE_ERROR="$1 に指定した規則に ASCII の印字できる文字以外の文字があり、一致するかを確かめられない: $2"
+        RULE_ERROR="the $1 rule has a character outside printable ASCII, so it cannot be verified to match: $2"
         return
     fi
     case "$body" in
         "" | "*")
-            RULE_ERROR="$1 に指定した規則の範囲が広すぎる: $2"
+            RULE_ERROR="the $1 rule is too broad: $2"
             return
             ;;
     esac
     if [ "$1" = --allow ]; then
         judge_exclude "$body"
         if [ "$RESULT" = refuse ]; then
-            RULE_ERROR="$1 に指定できない規則である（${REASON}）: $2"
+            RULE_ERROR="this rule cannot be used with $1 (${REASON}): $2"
             return
         fi
         # --allow は、一緒に外に出すコマンドの操作だけに限る。関係のない広い規則（Bash(rm *) など）を、
         # exclude の追加にまぎれて permissions.allow に入れさせない。
         if [ "$KIND" = exclude ]; then
             if ! excluded=$(sa_trim "$VALUE"); then
-                RULE_ERROR="$1 に指定した規則を、サンドボックスの外で動かすコマンドと比べられない（${CANNOT_JUDGE}）: $2"
+                RULE_ERROR="cannot compare the $1 rule with the command that runs outside the sandbox (${CANNOT_JUDGE}): $2"
                 return
             fi
             prefix=${excluded%" *"}
             case "$body" in
                 "$prefix" | "$prefix "*) ;;
                 *)
-                    RULE_ERROR="$1 には、サンドボックスの外で動かすコマンド（${excluded}）の操作だけを指定する: $2"
+                    RULE_ERROR="$1 takes only operations of the command that runs outside the sandbox (${excluded}): $2"
                     return
                     ;;
             esac
@@ -781,17 +781,17 @@ refusal_reason() {
     if [ "$RESULT" = refuse ]; then
         printf '%s' "$REASON"
     elif [ "$RESULT" = confirm ] && [ "$YES" -eq 0 ]; then
-        printf '確認が要る判定である（%s）。書き込むときは --yes を指定する' "$REASON"
+        printf 'Needs confirmation (%s). Add --yes to write it' "$REASON"
     elif [ -n "$RULE_ERROR" ]; then
         printf '%s' "$RULE_ERROR"
     elif [ "$KIND" != exclude ] && { [ "$DENY_RULES" != '[]' ] || [ "$ALLOW_RULES" != '[]' ]; }; then
-        printf -- '--deny と --allow は exclude でだけ指定できる'
+        printf -- '--deny and --allow can be used only with exclude'
     elif [ "$HAS_ASK" -eq 1 ]; then
-        printf '承認を挟む設定は置かない。実行させない操作は --deny に、承認なしでよい操作は --allow に指定する'
+        printf 'Rules that ask for approval are not used. Put operations to block in --deny and operations to run without approval in --allow'
     elif [ "$KIND" = exclude ] && [ "$DENY_RULES" = '[]' ]; then
-        printf 'サンドボックスの外で動かすコマンドには、実行させない操作を --deny で指定する'
+        printf 'For a command that runs outside the sandbox, name the operations to block with --deny'
     elif [ -z "$(sa_trim "$REASON_TEXT")" ]; then
-        printf -- '--reason に使い道を書く'
+        printf -- 'Say what it is for with --reason'
     else
         return 0
     fi
@@ -802,7 +802,7 @@ UPDATE_FILTER='
   def add_value($path; $value):
     getpath($path) as $current
     | if $current == null then setpath($path; [$value])
-      elif ($current | type) != "array" then error(($path | join(".")) + " は配列ではない")
+      elif ($current | type) != "array" then error(($path | join(".")) + " is not an array")
       elif any($current[]; . == $value) then .
       else setpath($path; $current + [$value])
       end;
@@ -811,32 +811,32 @@ UPDATE_FILTER='
   | reduce $allow[] as $rule (.; add_value(["permissions", "allow"]; $rule))'
 
 prepare_change() {
-    CANNOT_READ="$SETTINGS を読めない。ファイルがあることを確かめ、自分のターミナル（サンドボックスの外）で実行する"
+    CANNOT_READ="cannot read $SETTINGS. Check that it exists and run this in your own terminal (outside the sandbox)"
     cat "$SETTINGS" > "$BEFORE_RAW" 2>/dev/null || sa_die "$CANNOT_READ"
     jq -e 'type == "object"' "$BEFORE_RAW" >/dev/null 2>&1 \
-        || sa_die "$SETTINGS が JSON のオブジェクトではない"
-    jq . "$BEFORE_RAW" > "$BEFORE" 2>/dev/null || sa_die "$SETTINGS を整形できない"
-    item=$(setting_item) && [ -n "$item" ] || sa_die "$SETTINGS に書き込む値を作れない"
+        || sa_die "$SETTINGS is not a JSON object"
+    jq . "$BEFORE_RAW" > "$BEFORE" 2>/dev/null || sa_die "cannot format $SETTINGS"
+    item=$(setting_item) && [ -n "$item" ] || sa_die "cannot build the value to write to $SETTINGS"
     jq --argjson item "$item" --argjson key "$(key_path "$KIND")" \
         --argjson deny "$DENY_RULES" --argjson allow "$ALLOW_RULES" \
         "$UPDATE_FILTER" "$BEFORE_RAW" > "$AFTER" 2>"$WORK_DIR/error" \
-        || sa_die "$SETTINGS を更新できない（$(cat "$WORK_DIR/error")）"
+        || sa_die "cannot update $SETTINGS ($(cat "$WORK_DIR/error"))"
 }
 
 write_change() {
     # 設定ファイルがシンボリックリンクなら、リンクを保つために実体に書き込む。
-    target=$(sa_resolve "$SETTINGS") && [ -n "$target" ] || sa_die "$SETTINGS のシンボリックリンクを解決できない"
+    target=$(sa_resolve "$SETTINGS") && [ -n "$target" ] || sa_die "cannot resolve the symlinks of $SETTINGS"
     if ! backup=$(sa_backup "$target") || [ -z "$backup" ]; then
-        sa_die "$target のバックアップを作れない。自分のターミナル（サンドボックスの外）で実行する"
+        sa_die "cannot back up $target. Run this in your own terminal (outside the sandbox)"
     fi
     sa_out backup "$backup"
     sa_write_atomic "$target" "$AFTER" \
-        || sa_die "$target に書き込めない。自分のターミナル（サンドボックスの外）で実行する"
+        || sa_die "cannot write to $target. Run this in your own terminal (outside the sandbox)"
     if ! jq empty "$target" 2>/dev/null; then
         if sa_write_atomic "$target" "$BEFORE_RAW"; then
-            sa_die "書き込みを確かめられなかったため、元に戻した"
+            sa_die "the write could not be verified, so the file was restored"
         fi
-        sa_die "書き込みを確かめられず、元にも戻せなかった。バックアップ（${backup}）から戻す。バックアップはその日の最初の書き込みの前の内容であり、同じ日に後から加えた値は含まない"
+        sa_die "the write could not be verified and the file could not be restored. Restore it from the backup (${backup}). The backup holds the content before the first write of the day, without values added later that day"
     fi
     sa_out written yes
 }
@@ -853,14 +853,14 @@ record_change() {
     log=${SANDBOX_ALLOW_LOG:-$HOME_DIR/.claude/sandbox-allow.log}
     if ! text=$(change_record); then
         sa_out log_written no
-        sa_out warning "記録する行を作れなかった。$(key_path "$KIND") に $JUDGED_VALUE を追加した（--reason: ${REASON_TEXT}）"
+        sa_out warning "could not build the log line. Added $JUDGED_VALUE to $(key_path "$KIND") (--reason: ${REASON_TEXT})"
         return
     fi
     if (printf '%s\n' "$text" >> "$log") 2>/dev/null; then
         sa_out log_written yes
     else
         sa_out log_written no
-        sa_out warning "$log に記録できなかった。記録する内容: $text"
+        sa_out warning "could not write to $log. The line was: $text"
     fi
 }
 
@@ -875,7 +875,7 @@ run_add() {
         return 1
     fi
 
-    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-allow.XXXXXX") || sa_die "一時ディレクトリを作れない"
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-allow.XXXXXX") || sa_die "cannot create a temporary directory"
     trap 'rm -rf "$WORK_DIR"' EXIT
     BEFORE_RAW="$WORK_DIR/raw"
     BEFORE="$WORK_DIR/before"
@@ -891,14 +891,14 @@ run_add() {
             return 0
             ;;
         1) ;;
-        *) sa_die "$SETTINGS の変更の前と後を比べられない" ;;
+        *) sa_die "cannot compare $SETTINGS before and after the change" ;;
     esac
     sa_out already_present no
     # diff は、違えば 1 を返す。2 以上は失敗である。
     diff -u "$BEFORE" "$AFTER" > "$WORK_DIR/diff"
-    [ "$?" -le 1 ] || sa_die "$SETTINGS の変更の差分を作れない"
+    [ "$?" -le 1 ] || sa_die "cannot build the diff of $SETTINGS"
     printf 'diff:\n'
-    sed -e '1,2d' -e 's/^/  /' "$WORK_DIR/diff" || sa_die "$SETTINGS の変更の差分を示せない"
+    sed -e '1,2d' -e 's/^/  /' "$WORK_DIR/diff" || sa_die "cannot show the diff of $SETTINGS"
     if [ "$DRY_RUN" -eq 1 ]; then
         sa_out written "no (dry run)"
         return 0
@@ -918,19 +918,19 @@ parse_options() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --settings | --home | --reason | --deny | --allow | --ask)
-                [ $# -ge 2 ] || usage_error "$1 に値がない"
-                ! sa_has_control "$2" || usage_error "$1 の値に制御文字は使えない"
+                [ $# -ge 2 ] || usage_error "$1 needs a value"
+                ! sa_has_control "$2" || usage_error "the value of $1 has a control character"
                 case "$1" in
                     --settings) SETTINGS=$2 ;;
                     --home) HOME_DIR=$2 ;;
                     --reason) REASON_TEXT=$2 ;;
                     --deny | --allow)
-                        rule=$(permission_rule "$2") || sa_die "$1 の規則を読めない（${CANNOT_JUDGE}）"
+                        rule=$(permission_rule "$2") || sa_die "cannot read the $1 rule (${CANNOT_JUDGE})"
                         check_rule "$1" "$rule"
                         if [ "$1" = --deny ]; then
-                            DENY_RULES=$(json_append "$DENY_RULES" "$rule") || sa_die "$1 の規則を加えられない"
+                            DENY_RULES=$(json_append "$DENY_RULES" "$rule") || sa_die "cannot add the $1 rule"
                         else
-                            ALLOW_RULES=$(json_append "$ALLOW_RULES" "$rule") || sa_die "$1 の規則を加えられない"
+                            ALLOW_RULES=$(json_append "$ALLOW_RULES" "$rule") || sa_die "cannot add the $1 rule"
                         fi
                         ;;
                     --ask) HAS_ASK=1 ;;
@@ -939,24 +939,24 @@ parse_options() {
                 ;;
             --yes) YES=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
-            *) usage_error "不明な引数: $1" ;;
+            *) usage_error "unknown argument: $1" ;;
         esac
     done
 }
 
 main() {
-    [ $# -ge 3 ] || usage_error "引数が足りない"
+    [ $# -ge 3 ] || usage_error "missing arguments"
     COMMAND=$1
     KIND=$2
     VALUE=$3
     shift 3
     case "$COMMAND" in
         check | add) ;;
-        *) usage_error "不明なコマンド: $COMMAND" ;;
+        *) usage_error "unknown command: $COMMAND" ;;
     esac
-    key_path "$KIND" >/dev/null || usage_error "不明な種類: $KIND"
-    ! sa_has_control "$VALUE" || usage_error "値に制御文字は使えない"
-    command -v jq >/dev/null 2>&1 || sa_die "jq が見つからない" 2
+    key_path "$KIND" >/dev/null || usage_error "unknown kind: $KIND"
+    ! sa_has_control "$VALUE" || usage_error "the value has a control character"
+    command -v jq >/dev/null 2>&1 || sa_die "jq was not found" 2
 
     HOME_DIR=${HOME:-}
     SETTINGS=""
@@ -969,8 +969,8 @@ main() {
     DRY_RUN=0
     parse_options "$@"
 
-    ! sa_has_control "$HOME_DIR" || sa_die "ホームディレクトリのパスに制御文字は使えない"
-    HOME_DIR=$(sa_normalize "$HOME_DIR") && [ -n "$HOME_DIR" ] || sa_die "ホームディレクトリのパスを読めない"
+    ! sa_has_control "$HOME_DIR" || sa_die "the home directory path has a control character"
+    HOME_DIR=$(sa_normalize "$HOME_DIR") && [ -n "$HOME_DIR" ] || sa_die "cannot read the home directory path"
     # 解決できないときは空にする。パスの判定は refuse にする（judge_path）。
     REAL_HOME=$(sa_resolve "$HOME_DIR") || REAL_HOME=""
     SETTINGS=${SETTINGS:-$HOME_DIR/.claude/settings.json}

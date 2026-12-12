@@ -213,7 +213,7 @@ SKILL_SETTINGS_FILTER='
   | "ok", $directories[]'
 
 # 案内の文を組み立てられないときに返す拒否。jq を使わずに出せるよう、決まった文にする。
-FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"承認プロンプトの代わりに拒否しました（拒否の文を組み立てられませんでした）。ルールの『拒否される形のコマンド』に従って書き直すか、利用者が ! で実行する 1 行を示してください。"}}}'
+FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied instead of showing an approval prompt (the full message could not be built). Rewrite the command as described in the rules under 拒否される形のコマンド, or give the user one line to run with !."}}}'
 
 # 拒否する入力なら、提案されたディレクトリの配列を出す（ないときは空の配列）。ほかの入力では何も出さない。
 SELECT_FILTER='
@@ -227,9 +227,9 @@ SELECT_FILTER='
 
 MESSAGE_FILTER='
   def denial:
-    "承認プロンプトの代わりに拒否しました。ルールの『拒否される形のコマンド』に従って書き直すか、利用者が ! で実行する 1 行を示してください。";
+    "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under 拒否される形のコマンド, or give the user one line to run with !.";
   def check_line:
-    "- dir \(.value): \(.result // "判定できない")（\(.reason // "allow.sh check の出力を読めない")）";
+    "- dir \(.value): \(.result // "could not be judged") (\(.reason // "the output of allow.sh check could not be read"))";
   {
     hookSpecificOutput: {
       hookEventName: "PermissionRequest",
@@ -238,12 +238,12 @@ MESSAGE_FILTER='
         message: (
           denial
           + (if $judged | not then
-               "\nClaude Code が提案したディレクトリの追加を、allow.sh check で判定できませんでした（設定は変更していません）。"
+               "\nThe directories Claude Code suggested adding could not be judged with allow.sh check (settings unchanged)."
              elif length > 0 then
-               "\nClaude Code が提案したディレクトリの追加を allow.sh check で判定しました（設定は変更していません）:\n"
+               "\nThe directories Claude Code suggested adding were judged with allow.sh check (settings unchanged):\n"
                + (map(check_line) | join("\n"))
-               + skipped_note($total; length; $max; "提案")
-               + "\nrefuse のものは提案しません。ok や confirm でも、追加したディレクトリにはサンドボックスの中のコマンドからも書き込めるため、まずコマンドの書き直しを考えてください。"
+               + skipped_note($total; length; $max; "suggestion")
+               + "\nDo not suggest refused directories. Even for ok or confirm, sandboxed commands can write to an added directory, so try rewriting the command first."
              else "" end)
         )
       }

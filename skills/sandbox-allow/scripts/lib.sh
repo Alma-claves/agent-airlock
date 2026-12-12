@@ -308,7 +308,7 @@ SA_JQ_MESSAGE_DEFS='
   # 判定は先頭の SA_MAX_CHECKS 件までである。$total 件のうち $done 件だけを判定したとき、ほかの件を判定して
   # いないことを示す文を出す（すべて判定したときは空の文）。$noun は「提案」や「値」である。
   def skipped_note($total; $done; $max; $noun):
-    if $total > $done then "\nほかに \($total - $done) 件の\($noun)は判定していません（判定は \($max) 件まで）。" else "" end;
+    if $total > $done then "\n\($total - $done) more \($noun)(s) not judged (limit: \($max))." else "" end;
 '
 
 # 判定する値の JSON の配列（第 2 引数）の先頭から SA_MAX_CHECKS 件を allow.sh check で判定し、各要素に

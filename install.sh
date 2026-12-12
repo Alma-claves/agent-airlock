@@ -31,7 +31,7 @@ MANAGED_MARKER=.agent-airlock-managed
 PROFILES_DIR="$ROOT_DIR/config/profiles"
 LEGACY_FILE="$ROOT_DIR/config/legacy.json"
 VERSION_FILE="$ROOT_DIR/VERSION"
-OWNERSHIP_DEFS=$(cat "$ROOT_DIR/lib/ownership.jq") || { printf '%s\n' "error: lib/ownership.jq を読めません" >&2; exit 2; }
+OWNERSHIP_DEFS=$(cat "$ROOT_DIR/lib/ownership.jq") || { printf '%s\n' "error: cannot read lib/ownership.jq" >&2; exit 2; }
 
 # 現在の設定に標準の設定を重ねる。既存の値と順序を保ち、配列には足りない要素だけを追加する。
 MERGE_DEFS='
@@ -50,9 +50,9 @@ MERGE_DEFS='
     elif ($a | type) == "array" and ($b | type) == "array" then
       $b[] | select(type == "object" and (has("path") or has("name"))) as $item
       | $a[] | select(type == "object" and .path == $item.path and .name == $item.name and . != $item)
-      | "\($path | join(".")): \(.path // .name)（現在の値 \(tojson) / 標準の値 \($item | tojson)）"
+      | "\($path | join(".")): \(.path // .name) (current: \(tojson), expected: \($item | tojson))"
     elif $a == $b then empty
-    else "\($path | join(".")): 現在の値 \($a | tojson) / 標準の値 \($b | tojson)"
+    else "\($path | join(".")): current \($a | tojson), expected \($b | tojson)"
     end;
 '
 
@@ -64,7 +64,7 @@ usage_error() {
 # GIT_DIR などの環境変数が別のリポジトリを指していても読まないよう、サブシェルの中で外す。
 source_version() (
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-    number=$(cat "$VERSION_FILE" 2>/dev/null) && [ -n "$number" ] || sa_die "VERSION を読めません" 2
+    number=$(cat "$VERSION_FILE" 2>/dev/null) && [ -n "$number" ] || sa_die "cannot read VERSION" 2
     if [ ! -e "$ROOT_DIR/.git" ]; then
         printf '%s' "$number"
         return
@@ -90,13 +90,13 @@ installed_version() {
     _manifest="$HOME_DIR/.claude/agent-airlock.manifest.json"
     if [ ! -e "$_manifest" ]; then
         case $(LC_ALL=C ls -d "$_manifest" 2>&1) in
-            *"No such file"*) printf 'なし' ;;
-            *) printf '不明' ;;
+            *"No such file"*) printf 'none' ;;
+            *) printf 'unknown' ;;
         esac
         return
     fi
     _installed=$(jq -r '.version // empty' "$_manifest" 2>/dev/null) || _installed=""
-    printf '%s' "${_installed:-不明}"
+    printf '%s' "${_installed:-unknown}"
 }
 
 list_profiles() {
@@ -107,19 +107,19 @@ list_profiles() {
     for file in "$USER_PROFILES_DIR"/*.json; do
         [ -f "$file" ] || continue
         name=${file##*/}
-        printf '%s\n' "${name%.json}（自作）"
+        printf '%s\n' "${name%.json} (own)"
     done
 }
 
 # 名前からプロファイルのファイルのパスを出す。同梱と自作の両方にある名前と、どちらにもない名前では止める。
 profile_path() {
     if [ -f "$PROFILES_DIR/$1.json" ]; then
-        [ ! -e "$USER_PROFILES_DIR/$1.json" ] || usage_error "同じ名前のプロファイルが同梱と自作の両方にある: $1（$USER_PROFILES_DIR/$1.json の名前を変える）"
+        [ ! -e "$USER_PROFILES_DIR/$1.json" ] || usage_error "both a bundled profile and your own are named $1 (rename $USER_PROFILES_DIR/$1.json)"
         printf '%s' "$PROFILES_DIR/$1.json"
     elif [ -f "$USER_PROFILES_DIR/$1.json" ]; then
         printf '%s' "$USER_PROFILES_DIR/$1.json"
     else
-        usage_error "プロファイルが見つからない: $1（--list-profiles で確認する）"
+        usage_error "no such profile: $1 (see --list-profiles)"
     fi
 }
 
@@ -130,10 +130,9 @@ check_profiles() {
         [ "$path" = "$USER_PROFILES_DIR/$name.json" ] || continue
         if ! report=$("${SA_SHELL:-/bin/sh}" "$ROOT_DIR/skills/airlock-profile/scripts/profile.sh" check "$path" --home "$HOME_DIR" 2>&1); then
             printf '%s\n' "$report" >&2
-            sa_die "自作のプロファイル $name に、導入できない値があります。何も変更していません"
+            sa_die "your profile $name has values that cannot be installed. Nothing was changed"
         fi
-        sa_out own_profile "$path"
-        printf '%s\n' "$report" | sed -n '/^confirm: /p'
+        printf '%s\n' "$report" | sed -n "s/^confirm: /  $name: /p" >> "$WORK_DIR/confirm"
     done
 }
 
@@ -144,17 +143,25 @@ add_profiles() {
         name=${remaining%%,*}
         remaining=${remaining#*,}
         case "$name" in
-            "" | *[!a-z0-9-]*) usage_error "プロファイルの名前が正しくない: $name" ;;
+            "" | *[!a-z0-9-]*) usage_error "invalid profile name: $name" ;;
         esac
-        PROFILES="$PROFILES $name"
+        add_profile "$name"
     done
+}
+
+# 同じ名前は 1 回だけ使う。
+add_profile() {
+    case " $PROFILES " in
+        *" $1 "*) ;;
+        *) PROFILES="$PROFILES $1" ;;
+    esac
 }
 
 parse_options() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --profile | --home | --os)
-                [ $# -ge 2 ] || usage_error "$1 に値がない"
+                [ $# -ge 2 ] || usage_error "$1 needs a value"
                 case "$1" in
                     --profile) add_profiles "$2" ;;
                     --home) HOME_DIR=$2 ;;
@@ -167,23 +174,23 @@ parse_options() {
             --adopt) ADOPT=1; shift ;;
             --list-profiles) LIST_PROFILES=1; shift ;;
             --version) SHOW_VERSION=1; shift ;;
-            *) usage_error "不明な引数: $1" ;;
+            *) usage_error "unknown argument: $1" ;;
         esac
     done
     if [ "$UNINSTALL" -eq 1 ] && [ -n "$PROFILES" ]; then
-        usage_error "--uninstall と --profile は一緒に指定できません"
+        usage_error "--uninstall and --profile cannot be used together"
     fi
 }
 
 require_jq() {
     command -v jq >/dev/null 2>&1 && return 0
-    sa_die "jq が見つかりません。macOS 15 以降には標準で入っています。それ以前の macOS は brew install jq、Linux は apt install jq などで導入してください" 2
+    sa_die "jq was not found. It comes with macOS 15 and later. On older macOS run brew install jq; on Linux run apt install jq or similar" 2
 }
 
 # 標準と、選んだプロファイルを 1 つの JSON にする。
 build_desired() {
     if [ "$OS_NAME" = Darwin ]; then
-        PROFILES="$PROFILES macos"
+        add_profile macos
     fi
     set -- "$ROOT_DIR/config/base.json"
     for name in $PROFILES; do
@@ -200,7 +207,7 @@ build_desired() {
 read_current() {
     if [ -e "$SETTINGS" ]; then
         jq -e 'type == "object"' "$SETTINGS" >/dev/null 2>&1 \
-            || sa_die "$SETTINGS が JSON のオブジェクトではありません。内容を確かめてください"
+            || sa_die "$SETTINGS is not a JSON object. Check its content"
         jq . "$SETTINGS" > "$CURRENT"
     else
         printf '{}\n' > "$CURRENT"
@@ -217,26 +224,26 @@ read_manifest() {
     MANIFEST_EXISTED=no
     if [ -e "$MANIFEST" ] || [ -L "$MANIFEST" ]; then
         jq -e "$OWNERSHIP_DEFS"' valid_manifest' "$MANIFEST" >/dev/null 2>&1 \
-            || sa_die "$MANIFEST を台帳として読めません。何も変更していません。内容を確かめてください"
+            || sa_die "cannot read $MANIFEST as a manifest. Nothing was changed. Check its content"
         jq . "$MANIFEST" > "$OLD_MANIFEST"
         MANIFEST_EXISTED=yes
-        [ "$ADOPT" -eq 1 ] && sa_out warning "台帳があるため、--adopt は使いません"
+        [ "$ADOPT" -eq 1 ] && printf 'Warning: --adopt is ignored because a manifest already exists.\n'
         return 0
     fi
     if has_marker; then
         if [ "$ADOPT" -ne 1 ]; then
-            sa_die "以前の版の導入が見つかりましたが、台帳がありません。どの値をこのツールが加えたかを判別できないため、何も変更していません。sh install.sh --adopt --dry-run で取り込む値を確かめてから、--adopt を付けて実行してください"
+            sa_die "an earlier install was found without a manifest, so this tool cannot tell which values it added. Nothing was changed. Check the values with sh install.sh --adopt --dry-run, then run with --adopt"
         fi
         # 取り込みの候補は、選んだプロファイルによらず、このツールが加えうるすべての値とする。
         jq -s . "$ROOT_DIR/config/base.json" "$PROFILES_DIR"/*.json "$LEGACY_FILE" > "$WORK_DIR/sources" \
-            || sa_die "取り込みの候補を読めません"
+            || sa_die "cannot read the values to adopt"
         jq -n --slurpfile current "$CURRENT" --slurpfile sources "$WORK_DIR/sources" \
             "$OWNERSHIP_DEFS"' adopt($current[0]; $sources[0])' > "$OLD_MANIFEST"
-        jq -r "$OWNERSHIP_DEFS"' .values[] | "adopt: \(entry_text(.))"' "$OLD_MANIFEST"
+        jq -r "$OWNERSHIP_DEFS"' .values[] | "  \(entry_text(.))"' "$OLD_MANIFEST" > "$WORK_DIR/adopted"
         return 0
     fi
     if [ "$UNINSTALL" -eq 1 ]; then
-        sa_die "台帳がないため、解除する値を判別できません。何も変更していません"
+        sa_die "there is no manifest, so this tool cannot tell which values to remove. Nothing was changed"
     fi
     printf '%s\n' '{"v":1,"profiles":[],"values":[],"containers":[]}' > "$OLD_MANIFEST"
 }
@@ -246,17 +253,14 @@ prune_settings() {
     jq -n --slurpfile current "$CURRENT" --slurpfile desired "$DESIRED" --slurpfile manifest "$OLD_MANIFEST" \
         "$OWNERSHIP_DEFS"' prune($current[0]; $desired[0]; $manifest[0].values; $manifest[0].containers)' > "$PRUNED"
     jq '.settings' "$PRUNED" > "$CLEAN"
-    prefix=removed
-    [ "$DRY_RUN" -eq 1 ] && prefix=would_remove
-    jq -r --arg prefix "$prefix" "$OWNERSHIP_DEFS"' .removed[] | "\($prefix): \(entry_text(.))"' "$PRUNED"
-    jq -r "$OWNERSHIP_DEFS"' .changed[] | "kept_changed: \(path_text(.path))（利用者が書き換えたため残します。台帳からは外します）"' "$PRUNED" >&2
+    jq -r "$OWNERSHIP_DEFS"' .changed[] | "Kept: \(path_text(.path)) (you changed it, so this tool no longer manages it)"' "$PRUNED" >&2
 }
 
 stop_on_conflicts() {
     found=$(jq -r -n --slurpfile current "$CLEAN" --slurpfile desired "$DESIRED" "$MERGE_DEFS"'
       conflicts($current[0]; $desired[0]; [])')
     [ -z "$found" ] && return 0
-    printf '%s\n' "次の項目で、現在の設定と標準の値が食い違っています。設定を確かめてから再実行してください。何も変更していません。" >&2
+    printf '%s\n' "error: these settings differ from the values this tool needs. Nothing was changed. Check them and run this again." >&2
     printf '%s\n' "$found" | sed 's/^/  /' >&2
     exit 1
 }
@@ -265,7 +269,7 @@ stop_on_conflicts() {
 check_destination() {
     [ -e "$1" ] || [ -L "$1" ] || return 0
     if [ -L "$1" ] || [ ! -f "$1/$MANAGED_MARKER" ]; then
-        sa_die "$1 はこのツールが置いたものではありません。移動するか削除してから再実行してください"
+        sa_die "$1 was not installed by this tool. Move or delete it, then run this again"
     fi
 }
 
@@ -284,36 +288,101 @@ build_manifest() {
         > "$NEW_MANIFEST"
 }
 
+# --- 表示 -------------------------------------------------------------------------------------
+
+# 第 1 引数の見出しを出す。--dry-run のときは、書き込まないことを添える。
+print_title() {
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '%s (dry run: nothing will be written)\n' "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+# 第 1 引数の見出しと、第 2 引数の場所を出す。
+print_section() {
+    printf '\n%s  %s\n' "$1" "$2"
+}
+
+print_profiles() {
+    labels=""
+    for name in $PROFILES; do
+        label=$name
+        [ -f "$PROFILES_DIR/$name.json" ] || label="$name (own)"
+        labels="$labels${labels:+, }$label"
+    done
+    printf 'Profiles: %s\n' "${labels:-none}"
+    if [ -s "$WORK_DIR/confirm" ]; then
+        printf '\nCheck these values of your own profiles:\n'
+        cat "$WORK_DIR/confirm"
+    fi
+}
+
+# 取り込む値（--adopt）を示す。--dry-run ではすべてを、実行したときは件数だけを出す。
+print_adopted() {
+    [ -s "$WORK_DIR/adopted" ] || return 0
+    print_section "Adopted" "existing values this tool will manage from now on"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        cat "$WORK_DIR/adopted"
+    else
+        printf '  %s values\n' "$(wc -l < "$WORK_DIR/adopted" | tr -d ' ')"
+    fi
+}
+
+# 変更の前の設定（CURRENT）と、第 1 引数の変更の後の設定を項目ごとに比べて示す。--dry-run では変わる値をすべて、
+# 実行したときは件数だけを出す。
+print_changes() {
+    print_section "Settings" "$SETTINGS"
+    jq -r -n --slurpfile before "$CURRENT" --slurpfile after "$1" --argjson full "$DRY_RUN" "$OWNERSHIP_DEFS"'
+      def value_text($entry):
+        (if is_element($entry) then $entry.element else $entry.value end)
+        | if type == "string" and (test("[[:cntrl:]]") | not) then . else tojson end;
+      entries_of($before[0]) as $old
+      | entries_of($after[0]) as $new
+      | ([$old[] | select(. as $entry | contains_entry($new; $entry) | not) | {sign: "-", entry: .}]
+         + [$new[] | select(. as $entry | contains_entry($old; $entry) | not) | {sign: "+", entry: .}]) as $changes
+      | def count($group; $sign; $word):
+          ([$group[] | select(.sign == $sign)] | length) as $n | if $n > 0 then "\($n) \($word)" else empty end;
+        if ($changes | length) == 0 then "  No changes"
+        else
+          (reduce ($changes[] | .entry.path) as $path ([]; if any(.[]; . == $path) then . else . + [$path] end))[] as $path
+          | [$changes[] | select(.entry.path == $path)] as $group
+          | if $full == 1 then "  \(path_text($path))", ($group[] | "    \(.sign) \(value_text(.entry))")
+            else "  \(path_text($path)): " + ([count($group; "+"; "added"), count($group; "-"; "removed")] | join(", "))
+            end
+        end'
+}
+
 # MCP のフック（mcp-allow-hook.sh）は、ユーザー設定か管理設定の permissions.allow にないツールを止める。
 # 導入すると、今使っている MCP のツールも allow に挙げるまで止まるため、導入のたびに知らせる。
 notice_mcp_hook() {
-    sa_out notice "MCP のツールは、~/.claude/settings.json（か管理設定）の permissions.allow に完全な名前（mcp__<サーバー>__<ツール>）か mcp__<サーバー>__* で挙げるまで、フック mcp-allow-hook.sh が呼び出しを拒否します。今使っている MCP のツールのうち、外の状態を変えないものは sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add mcpallow <ツールの名前> --reason <使い道> --yes で allow に、変えるものは add mcpdeny <ツールの名前> --reason <使い道> で deny に足してください。接続してよい遠隔のサーバーは、check mcpserver <URL> で判定の理由を読み、足すと決めたら、出力の command の行のコマンドで allowedMcpServers に足せます。MCP サーバーを新しく導入するときと、複数のツールの許可と拒否をまとめて設定するときは、Claude Code でスキル mcp-onboard を使えます（信頼のレビュー、許可と拒否の一覧の作成、一覧を読んで allow.sh add を呼ぶ ~/.claude/skills/mcp-onboard/scripts/apply-list.sh）。プロジェクトの .claude/settings.json の allow は数えません"
+    printf 'Note: MCP tools stay blocked until you allow them. See docs/allowance-flow.md, section 7.\n'
 }
 
 warn_ask_rules() {
     count=$(jq '.permissions.ask // [] | length' "$CURRENT")
     if [ "$count" -gt 0 ]; then
-        sa_out warning "permissions.ask に $count 件の規則があります。この構成では、許可（allow）か禁止（deny）のどちらかに移すことを勧めます"
+        printf 'Warning: permissions.ask has %s rule(s). Move each one to allow or deny.\n' "$count"
     fi
 }
 
 # 設定を書き込む。台帳の書き込みに失敗したときに戻せるよう、書き込む前の状態を SETTINGS_RESTORE に残す。
 write_settings() {
-    mkdir -p "$HOME_DIR/.claude" || sa_die "$HOME_DIR/.claude を作れません"
+    mkdir -p "$HOME_DIR/.claude" || sa_die "cannot create $HOME_DIR/.claude"
     SETTINGS_RESTORE=""
     if [ -e "$SETTINGS" ]; then
-        SETTINGS_TARGET=$(sa_resolve "$SETTINGS") || sa_die "$SETTINGS のシンボリックリンクを解決できません"
-        backup=$(sa_backup "$SETTINGS_TARGET") || sa_die "$SETTINGS_TARGET のバックアップを作れません"
-        sa_out backup "$backup"
-        cp -p "$SETTINGS_TARGET" "$WORK_DIR/restore" || sa_die "$SETTINGS_TARGET の控えを作れません"
+        SETTINGS_TARGET=$(sa_resolve "$SETTINGS") || sa_die "cannot resolve the symlinks of $SETTINGS"
+        backup=$(sa_backup "$SETTINGS_TARGET") || sa_die "cannot back up $SETTINGS_TARGET"
+        BACKUP=$backup
+        cp -p "$SETTINGS_TARGET" "$WORK_DIR/restore" || sa_die "cannot copy $SETTINGS_TARGET"
         SETTINGS_RESTORE="$WORK_DIR/restore"
     else
         SETTINGS_TARGET=$SETTINGS
     fi
-    sa_write_atomic "$SETTINGS_TARGET" "$1" || sa_die "$SETTINGS_TARGET に書き込めません。自分のターミナルで実行してください"
+    sa_write_atomic "$SETTINGS_TARGET" "$1" || sa_die "cannot write to $SETTINGS_TARGET. Run this in your own terminal"
     if ! jq empty "$SETTINGS_TARGET" 2>/dev/null; then
         restore_settings
-        sa_die "書き込みを確かめられなかったため、元に戻しました"
+        sa_die "the write could not be verified, so the settings were restored"
     fi
 }
 
@@ -331,44 +400,38 @@ write_manifest() {
         return 0
     fi
     [ "$SETTINGS_WRITTEN" = yes ] && restore_settings
-    sa_die "$MANIFEST に書き込めなかったため、設定を元に戻しました"
+    sa_die "cannot write to $MANIFEST, so the settings were restored"
 }
 
 install_directory() {
     source_dir=$1
     destination=$2
     staging="$destination.new.$$"
-    mkdir -p "$(dirname "$destination")" || sa_die "$(dirname "$destination") を作れません"
+    mkdir -p "$(dirname "$destination")" || sa_die "cannot create $(dirname "$destination")"
     rm -rf "$staging"
-    cp -R "$source_dir" "$staging" || sa_die "$destination に配置できません"
+    cp -R "$source_dir" "$staging" || sa_die "cannot install $destination"
     : > "$staging/$MANAGED_MARKER"
     rm -rf "$destination"
-    mv "$staging" "$destination" || sa_die "$destination に配置できません"
-    sa_out installed "$destination"
+    mv "$staging" "$destination" || sa_die "cannot install $destination"
 }
 
+# このツールが置いたフォルダを消して控える。--dry-run では、消さずに控えるだけにする。
 remove_directory() {
     [ -e "$1" ] || [ -L "$1" ] || return 0
     if [ -L "$1" ] || [ ! -f "$1/$MANAGED_MARKER" ]; then
-        sa_out warning "$1 はこのツールが置いたものではないため、残します"
+        printf 'Warning: %s was not installed by this tool, so it is kept.\n' "$1"
         return 0
     fi
-    rm -rf "$1" || sa_die "$1 を消せません"
-    sa_out deleted "$1"
+    [ "$DRY_RUN" -eq 1 ] || rm -rf "$1" || sa_die "cannot delete $1"
+    delete_note "$1"
 }
 
 same_json() {
     [ "$(jq -S -c . "$1")" = "$(jq -S -c . "$2")" ]
 }
 
-show_diff() {
-    printf 'diff:\n'
-    diff -u "$CURRENT" "$1" | sed -e '1,2d' -e 's/^/  /'
-}
-
 run_install() {
     SOURCE_VERSION=$(source_version) || exit 2
-    sa_out version "$SOURCE_VERSION"
     check_profiles
     build_desired
     read_current
@@ -381,21 +444,15 @@ run_install() {
     stop_on_conflicts
     merge_settings
     build_manifest
-    warn_ask_rules
-    notice_mcp_hook
 
     if cmp -s "$CURRENT" "$MERGED"; then CHANGED=no; else CHANGED=yes; fi
     MANIFEST_CHANGED=yes
     if [ "$MANIFEST_EXISTED" = yes ] && same_json "$OLD_MANIFEST" "$NEW_MANIFEST"; then MANIFEST_CHANGED=no; fi
-    sa_out settings_changed "$CHANGED"
-    sa_out manifest_changed "$MANIFEST_CHANGED"
+    print_title "Install agent-airlock $SOURCE_VERSION"
+    print_profiles
     if [ "$DRY_RUN" -eq 1 ]; then
-        show_diff "$MERGED"
-        sa_out would_install "$SKILL_DESTINATION"
-        sa_out would_install "$ONBOARD_DESTINATION"
-        sa_out would_install "$PROFILE_DESTINATION"
-        sa_out would_install "$RULE_DESTINATION"
-        sa_out written "no (dry run)"
+        show_install
+        printf '\nNext: run the same command without --dry-run.\n'
         return 0
     fi
 
@@ -413,7 +470,21 @@ run_install() {
     if [ "$MANIFEST_CHANGED" = yes ]; then
         write_manifest "$NEW_MANIFEST"
     fi
-    printf '%s\n' "導入しました。Claude Code を開き直し、/sandbox の Config のタブで設定を確かめてください。"
+    show_install
+    printf '\nDone. Restart Claude Code and check the Config tab of /sandbox.\n'
+}
+
+# 導入の結果（--dry-run では予定）を示す。書き込みが途中で失敗したときに済んだように見せないため、実行したときは
+# 書き込みの後に呼ぶ。
+show_install() {
+    print_adopted
+    print_changes "$MERGED"
+    [ -z "$BACKUP" ] || printf '  Backup: %s\n' "$BACKUP"
+    print_section "Files" "$HOME_DIR/.claude"
+    printf '  %s\n' skills/sandbox-allow skills/mcp-onboard skills/airlock-profile rules/agent-airlock
+    printf '\n'
+    warn_ask_rules
+    notice_mcp_hook
 }
 
 run_uninstall() {
@@ -423,17 +494,15 @@ run_uninstall() {
     prune_settings
 
     if cmp -s "$CURRENT" "$CLEAN"; then CHANGED=no; else CHANGED=yes; fi
-    sa_out settings_changed "$CHANGED"
-    # 自作のプロファイルは利用者が作ったものなので、消さずに場所を知らせる。
-    [ ! -d "$USER_PROFILES_DIR" ] || sa_out kept "$USER_PROFILES_DIR"
+    print_title "Uninstall agent-airlock"
+    : > "$WORK_DIR/deleted"
     if [ "$DRY_RUN" -eq 1 ]; then
-        show_diff "$CLEAN"
-        [ "$MANIFEST_EXISTED" = yes ] && sa_out would_delete "$MANIFEST"
-        sa_out would_delete "$SKILL_DESTINATION"
-        sa_out would_delete "$ONBOARD_DESTINATION"
-        sa_out would_delete "$PROFILE_DESTINATION"
-        sa_out would_delete "$RULE_DESTINATION"
-        sa_out written "no (dry run)"
+        [ "$MANIFEST_EXISTED" = yes ] && delete_note "$MANIFEST"
+        for directory in "$SKILL_DESTINATION" "$ONBOARD_DESTINATION" "$PROFILE_DESTINATION" "$RULE_DESTINATION"; do
+            remove_directory "$directory"
+        done
+        show_uninstall
+        printf '\nNext: run the same command without --dry-run.\n'
         return 0
     fi
 
@@ -443,14 +512,31 @@ run_uninstall() {
         SETTINGS_WRITTEN=yes
     fi
     if [ "$MANIFEST_EXISTED" = yes ]; then
-        rm -f "$MANIFEST" || sa_die "$MANIFEST を消せません"
-        sa_out deleted "$MANIFEST"
+        rm -f "$MANIFEST" || sa_die "cannot delete $MANIFEST"
+        delete_note "$MANIFEST"
     fi
     remove_directory "$SKILL_DESTINATION"
     remove_directory "$ONBOARD_DESTINATION"
     remove_directory "$PROFILE_DESTINATION"
     remove_directory "$RULE_DESTINATION"
-    printf '%s\n' "解除しました。Claude Code を開き直してください。"
+    show_uninstall
+    printf '\nDone. Restart Claude Code.\n'
+}
+
+# 消した（--dry-run では消す）場所を、~/.claude からのパスで控える。
+delete_note() {
+    printf '  - %s\n' "${1#"$HOME_DIR/.claude/"}" >> "$WORK_DIR/deleted"
+}
+
+# 解除の結果（--dry-run では予定）を示す。実行したときは、書き込みの後に呼ぶ。
+show_uninstall() {
+    print_adopted
+    print_changes "$CLEAN"
+    [ -z "$BACKUP" ] || printf '  Backup: %s\n' "$BACKUP"
+    print_section "Files" "$HOME_DIR/.claude"
+    if [ -s "$WORK_DIR/deleted" ]; then cat "$WORK_DIR/deleted"; else printf '  No changes\n'; fi
+    # 自作のプロファイルは利用者が作ったものなので、消さずに場所を知らせる。
+    [ ! -d "$USER_PROFILES_DIR" ] || printf '\nKept your own profiles: %s\n' "$USER_PROFILES_DIR"
 }
 
 main() {
@@ -462,7 +548,13 @@ main() {
     ADOPT=0
     LIST_PROFILES=0
     SHOW_VERSION=0
+    BACKUP=""
     parse_options "$@"
+    # パスを解決する処理は、相対パスを / からのパスとして読む。
+    case $HOME_DIR in
+        "" | /*) ;;
+        *) HOME_DIR="$(pwd)/$HOME_DIR" ;;
+    esac
     if [ "$SHOW_VERSION" -eq 1 ]; then
         SOURCE_VERSION=$(source_version) || exit 2
         sa_out version "$SOURCE_VERSION"
@@ -476,7 +568,7 @@ main() {
     fi
     require_jq
     # HOME が空だと、導入先が /.claude になる。
-    { [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; } || sa_die "HOME が空か、ディレクトリではありません"
+    { [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; } || sa_die "HOME is empty or not a directory"
 
     OS_NAME=${OS_NAME:-$(uname -s)}
     SETTINGS="$HOME_DIR/.claude/settings.json"
@@ -485,7 +577,7 @@ main() {
     ONBOARD_DESTINATION="$HOME_DIR/.claude/skills/mcp-onboard"
     PROFILE_DESTINATION="$HOME_DIR/.claude/skills/airlock-profile"
     RULE_DESTINATION="$HOME_DIR/.claude/rules/agent-airlock"
-    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/agent-airlock.XXXXXX") || sa_die "一時ディレクトリを作れません"
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/agent-airlock.XXXXXX") || sa_die "cannot create a temporary directory"
     trap 'rm -rf "$WORK_DIR"' EXIT
     DESIRED="$WORK_DIR/desired"
     CURRENT="$WORK_DIR/current"

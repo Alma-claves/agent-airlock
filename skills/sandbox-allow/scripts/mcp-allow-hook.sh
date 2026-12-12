@@ -16,7 +16,7 @@
 # ときも deny を返す。
 # 読むのは設定ファイルだけであり、書き込みも通信もしない。常に終了コード 0 を返す。
 
-FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"MCP のツールを許可しているかを判定できなかったため、この呼び出しを拒否しました。設定ファイルが読めるか、jq があるか、CLAUDE_CONFIG_DIR で設定の場所を ~/.claude から変えていないかを利用者が確かめてください。"}}'
+FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Blocked: could not tell whether this MCP tool is allowed. The user should check that the settings file is readable, that jq is installed, and that CLAUDE_CONFIG_DIR does not point away from ~/.claude."}}'
 
 deny_fallback() {
     printf '%s\n' "$FALLBACK_DENY"
@@ -128,12 +128,12 @@ MATCHED=$(jq -nr --arg rules "$RULES" --arg tool "$TOOL_NAME" "$MATCH_FILTER" 2>
 # 利用者が貼るコマンドに入れるため、ツールの名前はシェルで安全に貼れる形にする。
 QUOTED_TOOL=$(sa_quote "$TOOL_NAME") && [ -n "$QUOTED_TOOL" ] || deny_fallback
 ALLOW_COMMAND="sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add"
-jq -cn --arg tool "$TOOL_NAME" --arg allow_cmd "$ALLOW_COMMAND mcpallow $QUOTED_TOOL --reason \"<使い道>\" --yes" \
-    --arg deny_cmd "$ALLOW_COMMAND mcpdeny $QUOTED_TOOL --reason \"<使い道>\"" \
+jq -cn --arg tool "$TOOL_NAME" --arg allow_cmd "$ALLOW_COMMAND mcpallow $QUOTED_TOOL --reason \"<reason>\" --yes" \
+    --arg deny_cmd "$ALLOW_COMMAND mcpdeny $QUOTED_TOOL --reason \"<reason>\"" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-  permissionDecisionReason: ("MCP のツール " + $tool + " は、ユーザー設定か管理設定の permissions.allow に挙がっていないため拒否しました。"
-    + "外の状態を変えないツールで、今後も使うなら、利用者が自分のターミナルで次を実行し、~/.claude/settings.json の permissions.allow に足します: "
-    + $allow_cmd + "。"
-    + "外の状態を変えるツールは、次で permissions.deny に足し、その操作は利用者がサービスの画面で行います: " + $deny_cmd + "。"
-    + "どちらにするかは利用者が決めます。プロジェクトの .claude/settings.json の allow は数えません。同じ呼び出しを繰り返さず、利用者に伝えてください。")}}' \
+  permissionDecisionReason: ("Blocked: MCP tool " + $tool + " is not in permissions.allow of the user or managed settings."
+    + "\n\nIf the tool only reads, the user can allow it from their own terminal:\n  "
+    + $allow_cmd
+    + "\n\nIf the tool changes anything, deny it and do that work in the service itself:\n  " + $deny_cmd
+    + "\n\nThe user decides which. Rules in a project .claude/settings.json do not count. Do not retry this call; tell the user.")}}' \
     2>/dev/null || deny_fallback

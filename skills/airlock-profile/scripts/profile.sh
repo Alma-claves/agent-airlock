@@ -40,12 +40,12 @@ SCRIPT_DIR=$(CDPATH='' cd -- "${0%/*}/" && pwd -P) && [ -n "$SCRIPT_DIR" ] || ex
 # 導入先でもリポジトリでも、skills/ の下に sandbox-allow が並ぶ。
 ALLOW_DIR="$SCRIPT_DIR/../../sandbox-allow/scripts"
 [ -f "$ALLOW_DIR/lib.sh" ] && [ -f "$ALLOW_DIR/allow.sh" ] || {
-    printf '%s\n' "error: スキル sandbox-allow が見つからない。install.sh で導入する" >&2
+    printf '%s\n' "error: the sandbox-allow skill was not found. Install it with install.sh" >&2
     exit 2
 }
 . "$ALLOW_DIR/lib.sh" || exit 2
 
-USAGE="使い方: sh profile.sh check FILE [--bundled] | save FILE [--apply --expect SHA256 [--yes]] | show NAME | candidates"
+USAGE="Usage: sh profile.sh check FILE [--bundled] | save FILE [--apply --expect SHA256 [--yes]] | show NAME | candidates"
 # 同梱のプロファイルの名前。自作のプロファイルには使えない（tests/test_profile.sh が config/profiles と比べる）。
 BUNDLED_NAMES="docker go jvm local-server macos node python"
 # 書き込みを許可すると、サンドボックスの外で動くプログラムやその設定を置き換えられる場所（ホームからの相対パス）。
@@ -64,25 +64,25 @@ $USAGE" 2
 # 形の誤りを 1 行に 1 つ出す。形が正しければ何も出さない。
 STRUCTURE_FILTER='
   def unknown_keys($path; $known):
-    (keys_unsorted - $known)[] | "\(($path + [.]) | join(".")) はプロファイルに置けない項目である";
+    (keys_unsorted - $known)[] | "\(($path + [.]) | join(".")) cannot be set in a profile";
   def object_at($path; $known):
     getpath($path) as $node
     | if $node == null then empty
-      elif ($node | type) != "object" then "\($path | join(".")) はオブジェクトで書く"
+      elif ($node | type) != "object" then "\($path | join(".")) must be an object"
       else $node | unknown_keys($path; $known) end;
   def list_at($path):
     (try getpath($path) catch null) as $node
     | ($path | join(".")) as $name
     | if $node == null then empty
-      elif ($node | type) != "array" or any($node[]; type != "string") then "\($name) は文字列の配列で書く"
+      elif ($node | type) != "array" or any($node[]; type != "string") then "\($name) must be an array of strings"
       else
         ($node[] | select(. == "" or test("[[:cntrl:]]") or test("^\\s|\\s$"))
-          | "\($name) に、空の値か、制御文字か前後の空白を含む値がある"),
-        ($node | group_by(.)[] | select(length > 1) | "\($name) に \(.[0]) が重複している")
+          | "\($name) has an empty value, or a value with a control character or surrounding spaces"),
+        ($node | group_by(.)[] | select(length > 1) | "\($name) lists \(.[0]) more than once")
       end;
-  if type != "object" then "JSON のオブジェクトで書く"
+  if type != "object" then "must be a JSON object"
   else
-    (if any(..; . == null) then "null は置けない" else empty end),
+    (if any(..; . == null) then "null is not allowed" else empty end),
     unknown_keys([]; ["sandbox", "permissions"]),
     object_at(["sandbox"]; ["excludedCommands", "filesystem", "network"]),
     object_at(["permissions"]; ["allow", "deny"]),
@@ -91,7 +91,7 @@ STRUCTURE_FILTER='
       object_at(["sandbox", "network"]; ["allowedDomains", "allowMachLookup", "allowLocalBinding"]),
       (if (.sandbox.network | type) == "object" and (.sandbox.network | has("allowLocalBinding"))
           and .sandbox.network.allowLocalBinding != true
-        then "sandbox.network.allowLocalBinding は true だけを置ける" else empty end)
+        then "sandbox.network.allowLocalBinding can only be true" else empty end)
     else empty end),
     list_at(["sandbox", "excludedCommands"]),
     list_at(["sandbox", "filesystem", "allowRead"]),
@@ -109,21 +109,21 @@ RULE_FILTER='
   | (.permissions.allow // []) as $allow
   | (.permissions.deny // []) as $deny
   | (($allow + $deny)[] | select(test("^Bash\\(.+\\)$") | not)
-      | "permissions の \(.) は Bash(...) の形でない"),
+      | "permissions: \(.) is not a Bash(...) rule"),
     (($allow + $deny)[] | select(test("^Bash\\([\\s*]*\\)$"))
-      | "permissions の \(.) は範囲が広すぎる"),
+      | "permissions: \(.) is too broad"),
     ($allow[] | . as $rule | body as $body
       | select(any($excluded[]; rtrimstr(" *") as $prefix
           | $body == $prefix or ($body | startswith($prefix + " "))) | not)
-      | "permissions.allow の \($rule) は、excludedCommands のコマンドの操作でない"),
+      | "permissions.allow: \($rule) is not an operation of a command in excludedCommands"),
     ($excluded[] | . as $pattern | ("Bash(" + rtrimstr(" *")) as $prefix
       | select(any(($allow + $deny)[]; startswith($prefix)) | not)
-      | "excludedCommands の \($pattern) に、permissions の allow か deny の規則がない"),
+      | "excludedCommands: \($pattern) has no allow or deny rule in permissions"),
     ($deny[] | select(test("^Bash\\(git (?!\\* )")) | . as $rule
       | ("Bash(git * " + ltrimstr("Bash(git ")) as $wide
       | select(($deny | index($wide)) == null)
-      | "permissions.deny の \($rule) に、\($wide) の形が並んでいない"),
-    (if ([.. | scalars] | length) == 0 then "設定する値がない" else empty end)'
+      | "permissions.deny: \($rule) needs \($wide) next to it"),
+    (if ([.. | scalars] | length) == 0 then "no values to set" else empty end)'
 
 # 判定する値を「種類 値」の行で出す。種類は allow.sh の KIND である。
 VALUES_FILTER='
@@ -150,14 +150,14 @@ SUMMARY_FILTER='
 check_name() {
     case "$1" in
         "" | *[!a-z0-9-]*)
-            printf '名前は英小文字と数字と - だけで書く: %s' "$1"
+            printf 'use only lowercase letters, digits and - in the name: %s' "$1"
             return 1
             ;;
     esac
     [ "$BUNDLED" -eq 0 ] || return 0
     case " $BUNDLED_NAMES " in
         *" $1 "*)
-            printf '%s は同梱のプロファイルの名前である。別の名前にする' "$1"
+            printf '%s is the name of a bundled profile. Use another name' "$1"
             return 1
             ;;
     esac
@@ -177,7 +177,7 @@ comparable_path() {
 # 第 1 引数の書き込みの場所が、外で動くプログラムを置き換えられる場所なら、理由を出して真を返す。比べられない
 # ときも真を返す。
 unsafe_write_reason() (
-    target=$(comparable_path "$1") && [ -n "$target" ] || { printf '場所を確かめられない'; exit 0; }
+    target=$(comparable_path "$1") && [ -n "$target" ] || { printf 'the location cannot be checked'; exit 0; }
     tree_is_apart() {
         _bad=$(comparable_path "~/$1") && [ -n "$_bad" ] || return 1
         ! sa_is_within "$target" "$_bad" && ! sa_is_within "$_bad" "$target"
@@ -195,11 +195,11 @@ unsafe_write_reason() (
         ! sa_is_within "$_bad" "$target"
     }
     if ! sa_each : tree_is_apart "$UNSAFE_WRITE_TREES" || ! sa_each : home_is_apart "$UNSAFE_WRITE_HOMES"; then
-        printf 'サンドボックスの外で動くプログラムか、その設定を置き換えられる'
+        printf 'could replace a program that runs outside the sandbox, or its settings'
         exit 0
     fi
     if ! sa_each : path_is_apart "$PATH"; then
-        printf 'PATH のディレクトリか、それを含む場所である'
+        printf 'is a PATH directory or contains one'
         exit 0
     fi
     exit 1
@@ -209,9 +209,9 @@ unsafe_write_reason() (
 judge_value() {
     if [ "$BUNDLED" -eq 1 ]; then
         case "$1 $2" in
-            "domain "*\**) printf 'refuse 同梱のプロファイルの接続先にワイルドカードは使えない'; return ;;
+            "domain "*\**) printf 'refuse a bundled profile cannot use a wildcard host'; return ;;
             "read ~/"* | "write ~/"*) ;;
-            "read "* | "write "*) printf 'refuse 同梱のプロファイルのパスは ~/ で始める'; return ;;
+            "read "* | "write "*) printf 'refuse paths in a bundled profile must start with ~/'; return ;;
         esac
     fi
     _output=$("$SA_SHELL" "$ALLOW_DIR/allow.sh" check "$1" "$2" --home "$HOME_DIR" 2>/dev/null </dev/null) || _output=""
@@ -220,7 +220,7 @@ judge_value() {
     case "$_result" in
         ok | confirm) ;;
         refuse) printf 'refuse %s' "$_reason"; return ;;
-        *) printf 'refuse 判定できない'; return ;;
+        *) printf 'refuse could not be judged'; return ;;
     esac
     if [ "$1" = write ] && _unsafe=$(unsafe_write_reason "$2"); then
         printf 'refuse %s' "$_unsafe"
@@ -238,10 +238,10 @@ run_check() {
         RESULT=refuse
     fi
     if ! jq empty "$1" 2>/dev/null || ! errors=$(jq -r "$STRUCTURE_FILTER" "$1" 2>/dev/null); then
-        errors="JSON として読めない"
+        errors="not valid JSON"
     fi
     if [ -z "$errors" ] && ! errors=$(jq -r "$RULE_FILTER" "$1" 2>/dev/null); then
-        errors="規則を確かめられない"
+        errors="the rules could not be checked"
     fi
     if [ -n "$errors" ]; then
         printf '%s\n' "$errors" | sed 's/^/invalid: /'
@@ -249,18 +249,18 @@ run_check() {
         sa_out result "$RESULT"
         return
     fi
-    jq -r "$VALUES_FILTER" "$1" > "$WORK_DIR/values" || sa_die "値を取り出せない"
+    jq -r "$VALUES_FILTER" "$1" > "$WORK_DIR/values" || sa_die "cannot read the values"
     while read -r kind value; do
         judged=$(judge_value "$kind" "$value")
         verdict=${judged%% *}
-        sa_out "$verdict" "$kind ${value}（${judged#* }）"
+        sa_out "$verdict" "$kind ${value} (${judged#* })"
         case "$verdict" in
             refuse) RESULT=refuse ;;
             confirm) [ "$RESULT" = refuse ] || RESULT=confirm ;;
         esac
     done < "$WORK_DIR/values"
     if [ "$(jq -r '.sandbox.network.allowLocalBinding' "$1")" = true ]; then
-        sa_out confirm "allowLocalBinding true（マシンで待ち受けているほかのサービスにも接続できる）"
+        sa_out confirm "allowLocalBinding true (commands can also connect to other services listening on this machine)"
         [ "$RESULT" = refuse ] || RESULT=confirm
     fi
     sa_out settings "$(jq -r "$SUMMARY_FILTER" "$1")"
@@ -291,11 +291,11 @@ next_profiles() {
 
 run_save() {
     name=$(profile_name "$TARGET")
-    cp "$TARGET" "$WORK_DIR/profile" || sa_die "$TARGET を写せない"
+    cp "$TARGET" "$WORK_DIR/profile" || sa_die "cannot copy $TARGET"
     run_check "$WORK_DIR/profile" "$name"
     [ "$RESULT" != refuse ] || { sa_out written no; return 1; }
-    checksum=$(sha256_of "$WORK_DIR/profile") || sa_die "検査値を求められない（shasum か sha256sum が要る）" 2
-    destination=$(sa_resolve "$PROFILES_DIR/$name.json") && [ -n "$destination" ] || sa_die "保存先を解決できない"
+    checksum=$(sha256_of "$WORK_DIR/profile") || sa_die "cannot compute the checksum (shasum or sha256sum is needed)" 2
+    destination=$(sa_resolve "$PROFILES_DIR/$name.json") && [ -n "$destination" ] || sa_die "cannot resolve the destination"
     sa_out destination "$destination"
     if [ "$APPLY" -eq 0 ]; then
         before="$WORK_DIR/empty"
@@ -304,31 +304,33 @@ run_save() {
         printf 'diff:\n'
         diff -u "$before" "$WORK_DIR/profile" | sed -e '1,2d' -e 's/^/  /'
         sa_out written "no (dry run)"
-        [ "$RESULT" = ok ] || sa_out notice "confirm の値がある。理由を読み、保存するときは --yes も付ける"
+        [ "$RESULT" = ok ] || sa_out notice "some values need confirmation. Read the reasons, and add --yes when you save"
         sa_out expect "$checksum"
         return 0
     fi
     if [ "$EXPECT" != "$checksum" ]; then
         sa_out written no
-        sa_die "$TARGET の検査値が --expect の値と合わない。--apply なしで実行し直して確かめる"
+        sa_die "the checksum of $TARGET does not match --expect. Run without --apply again and check it"
     fi
     if [ "$RESULT" = confirm ] && [ "$YES" -eq 0 ]; then
         sa_out written no
-        sa_die "confirm の値がある。理由を読み、保存するときは --yes を付ける"
+        sa_die "some values need confirmation. Read the reasons, and add --yes to save"
     fi
-    mkdir -p "$PROFILES_DIR" || sa_die "$PROFILES_DIR を作れない"
+    mkdir -p "$PROFILES_DIR" || sa_die "cannot create $PROFILES_DIR"
     if [ -f "$destination" ]; then
-        backup=$(sa_backup "$destination") || sa_die "$destination のバックアップを作れない"
+        backup=$(sa_backup "$destination") || sa_die "cannot back up $destination"
         sa_out backup "$backup"
     fi
-    sa_write_atomic "$destination" "$WORK_DIR/profile" || sa_die "$destination に書き込めない"
+    sa_write_atomic "$destination" "$WORK_DIR/profile" || sa_die "cannot write to $destination"
     sa_out written yes
-    sa_out next "agent-airlock のリポジトリで sh install.sh --dry-run --profile $(next_profiles "$name") を実行して確かめ、--dry-run を外して導入する"
+    profiles=$(next_profiles "$name")
+    sa_out next "run these in the agent-airlock repository, checking the first before the second"
+    printf '  sh install.sh --dry-run --profile %s\n  sh install.sh --profile %s\n' "$profiles" "$profiles"
 }
 
 run_show() {
     reason=$(check_name "$TARGET") || usage_error "$reason"
-    [ -f "$PROFILES_DIR/$TARGET.json" ] || sa_die "自作のプロファイルが見つからない: $TARGET"
+    [ -f "$PROFILES_DIR/$TARGET.json" ] || sa_die "no profile of your own has this name: $TARGET"
     cat "$PROFILES_DIR/$TARGET.json"
 }
 
@@ -364,17 +366,17 @@ CANDIDATES_FILTER='
 run_candidates() {
     settings="$HOME_DIR/.claude/settings.json"
     manifest="$HOME_DIR/.claude/agent-airlock.manifest.json"
-    cat "$settings" > "$WORK_DIR/settings" 2>/dev/null || sa_die "$settings を読めない。自分のターミナルか ! で実行する"
+    cat "$settings" > "$WORK_DIR/settings" 2>/dev/null || sa_die "cannot read $settings. Run this in your own terminal or with !"
     if [ -e "$manifest" ]; then
-        cat "$manifest" > "$WORK_DIR/manifest" 2>/dev/null || sa_die "$manifest を読めない。自分のターミナルか ! で実行する"
+        cat "$manifest" > "$WORK_DIR/manifest" 2>/dev/null || sa_die "cannot read $manifest. Run this in your own terminal or with !"
     else
         printf 'null\n' > "$WORK_DIR/manifest"
-        sa_out notice "台帳がないため、install.sh が加えた値も含む" >&2
+        sa_out notice "there is no manifest, so values added by install.sh are included" >&2
     fi
     jq --slurpfile manifest "$WORK_DIR/manifest" "$CANDIDATES_FILTER" "$WORK_DIR/settings" > "$WORK_DIR/candidates" 2>/dev/null \
-        || sa_die "$settings か $manifest の形が正しくない"
+        || sa_die "$settings or $manifest is malformed"
     jq .profile "$WORK_DIR/candidates"
-    sa_out skipped "$(jq .skipped "$WORK_DIR/candidates") 件（MCP の許可と拒否、追加したディレクトリなど、プロファイルに置けない種類）"
+    sa_out skipped "$(jq .skipped "$WORK_DIR/candidates") (kinds a profile cannot hold, such as MCP rules and added directories)"
 }
 
 # --- 引数 -----------------------------------------------------------------------------------
@@ -389,16 +391,16 @@ parse_options() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --home | --expect)
-                [ $# -ge 2 ] || usage_error "$1 に値がない"
+                [ $# -ge 2 ] || usage_error "$1 needs a value"
                 if [ "$1" = --home ]; then HOME_DIR=$2; else EXPECT=$2; fi
                 shift 2
                 ;;
             --bundled) BUNDLED=1; shift ;;
             --apply) APPLY=1; shift ;;
             --yes) YES=1; shift ;;
-            -*) usage_error "不明な引数: $1" ;;
+            -*) usage_error "unknown argument: $1" ;;
             *)
-                [ -z "$TARGET" ] || usage_error "対象は 1 つだけ指定する: $1"
+                [ -z "$TARGET" ] || usage_error "give only one target: $1"
                 TARGET=$1
                 shift
                 ;;
@@ -409,27 +411,27 @@ parse_options() {
 check_usage() {
     case "$COMMAND" in
         check | save)
-            [ -f "$TARGET" ] && [ -r "$TARGET" ] || usage_error "ファイルを読めない: $TARGET"
+            [ -f "$TARGET" ] && [ -r "$TARGET" ] || usage_error "cannot read the file: $TARGET"
             case "$TARGET" in
                 *.json) ;;
-                *) usage_error "ファイルの名前は <名前>.json にする: $TARGET" ;;
+                *) usage_error "name the file <name>.json: $TARGET" ;;
             esac
             ;;
-        show) [ -n "$TARGET" ] || usage_error "プロファイルの名前がない" ;;
-        candidates) [ -z "$TARGET" ] || usage_error "不明な引数: $TARGET" ;;
-        *) usage_error "不明なコマンド: $COMMAND" ;;
+        show) [ -n "$TARGET" ] || usage_error "no profile name was given" ;;
+        candidates) [ -z "$TARGET" ] || usage_error "unknown argument: $TARGET" ;;
+        *) usage_error "unknown command: $COMMAND" ;;
     esac
-    [ "$BUNDLED" -eq 0 ] || [ "$COMMAND" = check ] || usage_error "--bundled は check でだけ使う"
+    [ "$BUNDLED" -eq 0 ] || [ "$COMMAND" = check ] || usage_error "--bundled works only with check"
     if [ "$APPLY" -eq 1 ] || [ "$YES" -eq 1 ] || [ -n "$EXPECT" ]; then
-        [ "$COMMAND" = save ] || usage_error "--apply、--expect、--yes は save でだけ使う"
+        [ "$COMMAND" = save ] || usage_error "--apply, --expect and --yes work only with save"
     fi
     if [ "$APPLY" -eq 1 ] && [ -z "$EXPECT" ]; then
-        usage_error "--apply には --expect が要る。先に --apply なしで実行し、出力の expect: の値を渡す"
+        usage_error "--apply needs --expect. Run without --apply first and pass its expect: value"
     fi
 }
 
 main() {
-    [ $# -ge 1 ] || usage_error "コマンドがない"
+    [ $# -ge 1 ] || usage_error "no command was given"
     COMMAND=$1
     shift
     TARGET=""
@@ -440,15 +442,20 @@ main() {
     EXPECT=""
     parse_options "$@"
     check_usage
-    command -v jq >/dev/null 2>&1 || sa_die "jq が見つからない" 2
-    { [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; } || sa_die "HOME が空か、ディレクトリではない"
+    command -v jq >/dev/null 2>&1 || sa_die "jq was not found" 2
+    { [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; } || sa_die "HOME is empty or not a directory"
+    # パスを解決する処理は、相対パスを / からのパスとして読む。
+    case $HOME_DIR in
+        /*) ;;
+        *) HOME_DIR="$(pwd)/$HOME_DIR" ;;
+    esac
     SA_SHELL=${SA_SHELL:-/bin/sh}
     case "$SA_SHELL" in
         /bin/sh | /bin/dash) ;;
-        *) sa_die "SA_SHELL は /bin/sh か /bin/dash だけを受け付ける: $SA_SHELL" 2 ;;
+        *) sa_die "SA_SHELL must be /bin/sh or /bin/dash: $SA_SHELL" 2 ;;
     esac
     PROFILES_DIR="$HOME_DIR/.claude/agent-airlock/profiles"
-    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/airlock-profile.XXXXXX") || sa_die "一時ディレクトリを作れない" 2
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/airlock-profile.XXXXXX") || sa_die "cannot create a temporary directory" 2
     trap 'rm -rf "$WORK_DIR"' EXIT
 
     case "$COMMAND" in

@@ -44,8 +44,8 @@ set -u
 LC_ALL=C
 export LC_ALL
 
-DEFAULT_REASON="mcp-onboard の一覧で許可と拒否を設定した"
-USAGE="使い方: sh apply-list.sh LIST --server NAME [--dry-run | --apply --expect SHA256] [--reason TEXT] [--settings PATH] [--home PATH]"
+DEFAULT_REASON="set from an mcp-onboard list"
+USAGE="Usage: sh apply-list.sh LIST --server NAME [--dry-run | --apply --expect SHA256] [--reason TEXT] [--settings PATH] [--home PATH]"
 
 # スクリプトの場所は、外の道具（dirname）を使わずに求める。道具が失敗すると、作業ディレクトリを基準に
 # allow.sh を探してしまうためである。スキル sandbox-allow の allow.sh、deny-prompt-hook.sh、detect-hook.sh、
@@ -95,7 +95,7 @@ sha256_of() {
     elif command -v sha256sum >/dev/null 2>&1; then
         _sum=$(sha256sum < "$1") || return 1
     else
-        printf 'error: %s\n' "shasum も sha256sum も見つからない" >&2
+        printf 'error: %s\n' "neither shasum nor sha256sum was found" >&2
         return 1
     fi
     _sum=${_sum%%[ 	]*}
@@ -125,42 +125,42 @@ is_full_name() {
 
 # 1 行を検査し、受け付けないときは理由を出して偽を返す。受け付けるときは「種類 名前」を出す。
 check_line() {
-    is_printable "$1" || { printf '制御文字か ASCII 以外の文字がある'; return 1; }
+    is_printable "$1" || { printf 'has a control character or a non-ASCII character'; return 1; }
     # 空白で分ける。set -- は位置引数を変えるため、関数の中で使う。ワイルドカードを展開させない。
     set -f
     # shellcheck disable=SC2086
     set -- $1
     set +f
     if [ $# -ne 2 ]; then
-        printf '「<種類> <完全な名前>」の 2 つの欄でない（欄の数: %s）' "$#"
+        printf 'not two fields "<kind> <full name>" (fields: %s)' "$#"
         return 1
     fi
     case "$1" in
         mcpallow | mcpdeny) ;;
         mcpserver)
-            printf 'mcpserver は扱わない。接続してよいサーバーは、allow.sh check mcpserver <URL> で判定の理由を読んでから、利用者が手で足す'
+            printf 'mcpserver is not accepted. Read the reason from allow.sh check mcpserver <URL>, then add the server by hand'
             return 1
             ;;
         *)
-            printf '種類 %s は扱わない。扱うのは mcpallow と mcpdeny だけである' "$1"
+            printf 'kind %s is not accepted. Only mcpallow and mcpdeny are' "$1"
             return 1
             ;;
     esac
     case "$2" in
         mcp__*__\*)
-            printf 'サーバー単位の %s は扱わない。サーバーのすべてのツールを通すかは、allow.sh check mcpallow で判定の理由を読んでから、利用者が手で足す' "$2"
+            printf 'whole-server entry %s is not accepted. Read the reason from allow.sh check mcpallow, then add it by hand' "$2"
             return 1
             ;;
     esac
     if ! is_full_name "$2"; then
-        printf '%s は完全な名前（mcp__<サーバー>__<ツール>。名前は英数字と _ . - だけ）でない' "$2"
+        printf '%s is not a full name (mcp__<server>__<tool>; names use only letters, digits, _ . and -)' "$2"
         return 1
     fi
     # サーバーの名前は、is_full_name と同じく mcp__ の後の最初の __ の前までと読む。
     _line_server=${2#mcp__}
     _line_server=${_line_server%%__*}
     if [ "$_line_server" != "$SERVER" ]; then
-        printf '%s はサーバー %s のツールでない（--server %s の一覧である）' "$2" "$_line_server" "$SERVER"
+        printf '%s is a tool of server %s, but this list is for --server %s' "$2" "$_line_server" "$SERVER"
         return 1
     fi
     printf '%s %s' "$1" "$2"
@@ -177,7 +177,7 @@ read_list() {
         # 説明の行と空の行も含め、すべての行に同じ文字の検査をかける。説明の行は既定の実行の出力に出ないため、
         # 印字できない文字を置けると、利用者に見えない内容を一覧に含められる。
         if ! is_printable "$line"; then
-            out invalid "${number} 行目: 制御文字か ASCII 以外の文字がある（説明の行と空の行も、ASCII の印字できる文字とタブだけで書く）"
+            out invalid "line ${number}: has a control character or a non-ASCII character (comment lines and blank lines also use only printable ASCII and tabs)"
             errors=$((errors + 1))
             continue
         fi
@@ -187,13 +187,13 @@ read_list() {
         trimmed=$(printf '%s' "$line" | tr -d ' 	')
         [ -n "$trimmed" ] || continue
         if ! entry=$(check_line "$line"); then
-            out invalid "${number} 行目: ${entry}"
+            out invalid "line ${number}: ${entry}"
             errors=$((errors + 1))
             continue
         fi
         name=${entry#* }
         if awk -v name="$name" '$3 == name { found = 1 } END { exit !found }' "$ENTRIES"; then
-            out invalid "${number} 行目: ${name} がほかの行にもある。1 つの名前は 1 行だけに書く"
+            out invalid "line ${number}: ${name} appears on another line. Write each name once"
             errors=$((errors + 1))
             continue
         fi
@@ -201,9 +201,9 @@ read_list() {
     done < "$SNAPSHOT"
     if [ "$errors" -gt 0 ]; then
         out written no
-        die "一覧に受け付けない行が ${errors} 行ある。どの行も書き込んでいない。一覧を直してから実行し直す"
+        die "the list has ${errors} invalid line(s). Nothing was written. Fix the list and run this again"
     fi
-    [ -s "$ENTRIES" ] || die "一覧に mcpallow か mcpdeny の行がない。何も書き込んでいない"
+    [ -s "$ENTRIES" ] || die "the list has no mcpallow or mcpdeny line. Nothing was written"
 }
 
 # allow.sh add の出力から、第 1 引数のキーの値を出す。
@@ -227,21 +227,21 @@ apply_entry() {
     result=$(field result)
     if [ "$result" = refuse ]; then
         printf '%s\t%s\t%s\t%s\n' "$number" "$kind" "$name" "$(field reason)" >> "$REFUSED"
-        out line "${number} ${kind} ${name}: refuse（書き込まない）"
+        out line "${number} ${kind} ${name}: refuse (not written)"
         return 0
     fi
     if [ "$status" -ne 0 ]; then
-        out line "${number} ${kind} ${name}: 失敗（終了コード ${status}）"
+        out line "${number} ${kind} ${name}: failed (exit code ${status})"
         sed 's/^/  /' "$OUTPUT" >&2
         return 1
     fi
     if [ "$(field already_present)" = yes ]; then
-        out line "${number} ${kind} ${name}: すでにある"
+        out line "${number} ${kind} ${name}: already present"
     elif [ "$APPLY" -eq 1 ]; then
-        [ "$(field written)" = yes ] || { out line "${number} ${kind} ${name}: 書き込みを確かめられない"; return 1; }
-        out line "${number} ${kind} ${name}: 書き込んだ"
+        [ "$(field written)" = yes ] || { out line "${number} ${kind} ${name}: the write could not be verified"; return 1; }
+        out line "${number} ${kind} ${name}: written"
     else
-        out line "${number} ${kind} ${name}: 書き込む（--apply で書き込む）"
+        out line "${number} ${kind} ${name}: will be written (with --apply)"
     fi
     return 0
 }
@@ -257,11 +257,11 @@ apply_entries() {
     if [ -s "$REFUSED" ]; then
         printf 'refused:\n'
         while IFS='	' read -r number kind name reason; do
-            printf '  %s 行目 %s %s: %s\n' "$number" "$kind" "$name" "$reason"
+            printf '  line %s %s %s: %s\n' "$number" "$kind" "$name" "$reason"
         done < "$REFUSED"
     fi
     if [ "$failed" -eq 1 ]; then
-        die "allow.sh が失敗したため、残りの行は書き込んでいない"
+        die "allow.sh failed, so the remaining lines were not written"
     fi
     if [ "$APPLY" -ne 1 ]; then
         out written "no (dry run)"
@@ -269,12 +269,12 @@ apply_entries() {
         # 下の expect: の値を --apply に渡す。
         printf 'entries:\n'
         while read -r number kind name; do
-            printf '  %s 行目 %s %s\n' "$number" "$kind" "$name"
+            printf '  line %s %s %s\n' "$number" "$kind" "$name"
         done < "$ENTRIES"
         # 利用者がこの出力を確かめたあとに一覧が変わっていないことを、--apply で確かめるための値である。
         out expect "$CHECKSUM"
     elif [ -s "$REFUSED" ]; then
-        out written "partial（refused の行を除いて書き込んだ）"
+        out written "partial (everything except the refused lines)"
     else
         out written yes
     fi
@@ -286,7 +286,7 @@ parse_options() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --reason | --settings | --home | --server | --expect)
-                [ $# -ge 2 ] || usage_error "$1 に値がない"
+                [ $# -ge 2 ] || usage_error "$1 needs a value"
                 case "$1" in
                     --reason) REASON=$2 ;;
                     --settings) SETTINGS=$2 ;;
@@ -298,9 +298,9 @@ parse_options() {
                 ;;
             --apply) APPLY=1; shift ;;
             --dry-run) APPLY=0; shift ;;
-            -*) usage_error "不明な引数: $1" ;;
+            -*) usage_error "unknown argument: $1" ;;
             *)
-                [ -z "$LIST" ] || usage_error "一覧のファイルは 1 つだけ指定する: $1"
+                [ -z "$LIST" ] || usage_error "give only one list file: $1"
                 LIST=$1
                 shift
                 ;;
@@ -317,28 +317,28 @@ main() {
     SERVER=""
     EXPECT=""
     parse_options "$@"
-    [ -n "$LIST" ] || usage_error "一覧のファイルがない"
-    [ -n "$SERVER" ] || usage_error "--server でサーバーの名前を指定する"
+    [ -n "$LIST" ] || usage_error "no list file was given"
+    [ -n "$SERVER" ] || usage_error "name the server with --server"
     # サーバーの名前は、完全な名前の中で mcp__ の後の最初の __ の前までと読むため、__ を含む名前は指定できない。
     case "$SERVER" in
-        *[!A-Za-z0-9_.-]* | *__*) usage_error "--server の名前は英数字と _ . - だけで、__ を含まない: $SERVER" ;;
+        *[!A-Za-z0-9_.-]* | *__*) usage_error "the --server name uses only letters, digits, _ . and -, without __: $SERVER" ;;
     esac
     if [ "$APPLY" -eq 1 ] && [ -z "$EXPECT" ]; then
-        usage_error "--apply には --expect が要る。先に --apply なしで実行し、出力の expect: の値を確かめてから渡す"
+        usage_error "--apply needs --expect. Run without --apply first, check the output, and pass its expect: value"
     fi
-    [ -f "$LIST" ] && [ -r "$LIST" ] || die "一覧のファイルを読めない: $LIST" 2
-    [ -f "$ALLOW_SH" ] || die "allow.sh が見つからない: ${ALLOW_SH}（スキル sandbox-allow を導入する）" 2
-    command -v jq >/dev/null 2>&1 || die "jq が見つからない" 2
+    [ -f "$LIST" ] && [ -r "$LIST" ] || die "cannot read the list file: $LIST" 2
+    [ -f "$ALLOW_SH" ] || die "allow.sh was not found: ${ALLOW_SH} (install the sandbox-allow skill)" 2
+    command -v jq >/dev/null 2>&1 || die "jq was not found" 2
     # allow.sh を実行するシェルは SA_SHELL で変えられる（tests/run.sh が TEST_SHELL を渡す）が、/bin/sh と /bin/dash
     # だけを受け付ける。利用者のシェルで設定を書き込むスクリプトであり、PATH の先にある別の sh や、環境変数で
     # 渡された任意のプログラムに allow.sh を実行させないためである。
     SA_SHELL=${SA_SHELL:-/bin/sh}
     case "$SA_SHELL" in
         /bin/sh | /bin/dash) ;;
-        *) die "SA_SHELL は /bin/sh か /bin/dash だけを受け付ける: $SA_SHELL" 2 ;;
+        *) die "SA_SHELL must be /bin/sh or /bin/dash: $SA_SHELL" 2 ;;
     esac
 
-    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mcp-onboard.XXXXXX") || die "一時ディレクトリを作れない" 2
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mcp-onboard.XXXXXX") || die "cannot create a temporary directory" 2
     trap 'rm -rf "$WORK_DIR"' EXIT
     SNAPSHOT="$WORK_DIR/list"
     ENTRIES="$WORK_DIR/entries"
@@ -348,11 +348,11 @@ main() {
 
     # 一覧は 1 回だけ読み、検査値も行も同じ写しから取る。--apply では、利用者が --dry-run の出力で確かめた
     # 一覧と同じかを、検査値で確かめてから書き込む。
-    cp "$LIST" "$SNAPSHOT" || die "一覧のファイルを写せない: $LIST" 2
-    CHECKSUM=$(sha256_of "$SNAPSHOT") || die "一覧の検査値を求められない。何も書き込んでいない" 2
+    cp "$LIST" "$SNAPSHOT" || die "cannot copy the list file: $LIST" 2
+    CHECKSUM=$(sha256_of "$SNAPSHOT") || die "cannot compute the checksum of the list. Nothing was written" 2
     if [ "$APPLY" -eq 1 ] && [ "$EXPECT" != "$CHECKSUM" ]; then
         out written no
-        die "一覧の検査値（${CHECKSUM}）が --expect の値（${EXPECT}）と合わない。一覧が変わったため、何も書き込んでいない。--apply なしで実行し直して確かめる"
+        die "the checksum of the list (${CHECKSUM}) does not match --expect (${EXPECT}). The list has changed, so nothing was written. Run without --apply again and check it"
     fi
 
     read_list

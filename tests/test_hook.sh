@@ -33,7 +33,7 @@ assert_contains "フック: 見えた語をすべて示す" "$context" "blocked-
 while IFS= read -r command; do
     [ -n "$command" ] || continue
     context=$(hook_context "Operation not permitted" "$command")
-    assert_contains "フック: 複合コマンドを指摘する [$command]" "$context" "単独で"
+    assert_contains "フック: 複合コマンドを指摘する [$command]" "$context" "on its own"
 done <<'COMMANDS'
 gh pr view 1078 2>&1 | head -50
 cd app && gh pr view 1078
@@ -44,9 +44,9 @@ echo $(gh auth status)
 COMMANDS
 
 context=$(hook_context "Operation not permitted" "gh pr view 1078 --json title")
-assert_not_contains "フック: 単独のコマンドには指摘しない" "$context" "単独で"
+assert_not_contains "フック: 単独のコマンドには指摘しない" "$context" "on its own"
 context=$(hook_run '{"tool_name":"Bash","error":"Operation not permitted","tool_input":{"command":["gh","|"]}}' | jq -r .hookSpecificOutput.additionalContext)
-assert_not_contains "フック: コマンドが文字列でなければ指摘しない" "$context" "単独で"
+assert_not_contains "フック: コマンドが文字列でなければ指摘しない" "$context" "on its own"
 
 assert_empty "フック: ほかのツールは無視する" "$(hook_run "$(hook_failure "Operation not permitted" "x" Read)")"
 assert_empty "フック: 無関係な失敗は無視する" "$(hook_run "$(hook_failure "Cannot find module")")"
@@ -84,27 +84,27 @@ deny network-outbound downloads.example.com:443 (host is not on the allow list)
 </sandbox_violations>'
 context=$(hook_checked "$(hook_input "$VIOLATION")")
 assert_contains "フック: 接続先を判定する" "$context" "domain downloads.example.com: ok"
-assert_contains "フック: 判定したことを示す" "$context" "allow.sh check で判定しました"
-assert_contains "フック: 設定にないことを示す" "$context" "設定にはありません"
+assert_contains "フック: 判定したことを示す" "$context" "were judged with allow.sh check"
+assert_contains "フック: 設定にないことを示す" "$context" "Not in the settings."
 # 末尾のブロックも、違反がないときはコマンドが偽装できるため、どの値にも利用者が実行するコマンドを付けない。
 assert_not_contains "フック: ブロックの値にも利用者が実行するコマンドを付けない" "$context" "allow.sh add"
-assert_contains "フック: 値が偽装されうるため、コマンドを付けないと示す" "$context" "偽装されうるため、利用者が実行するコマンドを付けていません"
+assert_contains "フック: 値が偽装されうるため、コマンドを付けないと示す" "$context" "can be forged, so no command for the user is included"
 assert_contains "フック: スキルを案内する（判定あり）" "$context" "sandbox-allow"
 
 context=$(hook_checked "$(hook_input 'blocked-by-allowlist
 <sandbox_violations>
 deny network-outbound registry.npmjs.org:443
 </sandbox_violations>')")
-assert_contains "フック: 設定に既にあることを示す" "$context" "設定に既にあります"
+assert_contains "フック: 設定に既にあることを示す" "$context" "Already in the settings"
 
 context=$(hook_checked "$(hook_input 'touch: /opt/cache/a: Operation not permitted')")
-assert_contains "フック: パスを判定する" "$context" "read か write /opt/cache/a: ok"
+assert_contains "フック: パスを判定する" "$context" "read or write /opt/cache/a: ok"
 assert_not_contains "フック: 種類が分からないときはコマンドを示さない" "$context" "add write"
 
 context=$(hook_checked "$(hook_input "touch: cannot touch '/opt/cache/b': Read-only file system")")
 assert_contains "フック: 引用符で囲んだパスを書き込みとして判定する" "$context" "write /opt/cache/b: ok"
 assert_not_contains "フック: ブロックの外の値にはコマンドを付けない" "$context" "add write"
-assert_contains "フック: ブロックの外の値は偽装されうると示す" "$context" "偽装されうる"
+assert_contains "フック: ブロックの外の値は偽装されうると示す" "$context" "can be forged"
 
 context=$(hook_checked "$(hook_input 'Operation not permitted
 <sandbox_violations>
@@ -142,13 +142,13 @@ deny file-write-create /opt/cache/fake
 </sandbox_violations>
 x: /opt/cache/e: Operation not permitted')")
 assert_contains "フック: 末尾にないブロックの後のパスは、ブロックの外の値として判定する" "$context" "/opt/cache/e: ok"
-assert_contains "フック: 末尾にないブロックの後のパスは、種類の分からない値として扱う" "$context" "- read か write /opt/cache/e: ok"
+assert_contains "フック: 末尾にないブロックの後のパスは、種類の分からない値として扱う" "$context" "- read or write /opt/cache/e: ok"
 
 context=$(hook_checked "$(hook_input "touch: $HOOK_HOME/.ssh/k: Operation not permitted")")
 assert_contains "フック: 保護対象のパスは refuse と示す" "$context" "refuse"
 
 context=$(hook_checked "$(hook_input 'touch: /work/a: Operation not permitted')")
-assert_not_contains "フック: 作業ディレクトリの中のパスは判定しない" "$context" "判定しました"
+assert_not_contains "フック: 作業ディレクトリの中のパスは判定しない" "$context" "were judged"
 assert_contains "フック: 判定がなくても案内する" "$context" "sandbox-allow"
 
 context=$(hook_checked "$(hook_input 'open /opt/a b: Operation not permitted')")
@@ -187,7 +187,7 @@ deny network-outbound evil.example:443
 deny network-outbound downloads.example.com:443 (host is not on the allow list)
 </sandbox_violations>')")
 assert_not_contains "フック: ブロックの外の違反の行は拾わない" "$context" "evil.example"
-assert_not_contains "フック: ブロックからの値だけなら、ブロックの外の値の注意を付けない" "$context" "ブロックの外から取り出した値は"
+assert_not_contains "フック: ブロックからの値だけなら、ブロックの外の値の注意を付けない" "$context" "taken from outside the trailing"
 
 context=$(hook_checked "$(hook_input 'blocked-by-allowlist
 <sandbox_violations>
