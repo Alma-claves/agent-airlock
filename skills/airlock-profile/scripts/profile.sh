@@ -50,7 +50,7 @@ USAGE="使い方: sh profile.sh check FILE [--bundled] | save FILE [--apply --ex
 BUNDLED_NAMES="docker go jvm local-server macos node python"
 # 書き込みを許可すると、サンドボックスの外で動くプログラムやその設定を置き換えられる場所（ホームからの相対パス）。
 # 中も、それを含む場所も断る。
-UNSAFE_WRITE_TREES=".gradle:.m2:.npm/_npx:.cache/node/corepack"
+UNSAFE_WRITE_TREES=".gradle:.m2:.npm/_npx:.cache/node/corepack:Library/Caches/ms-playwright:.cache/ms-playwright"
 # PATH に入る場所。その場所か、それを含む場所を断る。中の store などは断らない。
 UNSAFE_WRITE_HOMES="Library/pnpm:.local/share/pnpm"
 

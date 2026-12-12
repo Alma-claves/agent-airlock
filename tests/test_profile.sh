@@ -75,6 +75,8 @@ IP アドレス|{"sandbox":{"network":{"allowedDomains":["192.0.2.1"]}}}|refuse:
 Gradle の中|{"sandbox":{"filesystem":{"allowWrite":["~/.gradle/caches"]}}}|置き換えられる
 npm の全体|{"sandbox":{"filesystem":{"allowWrite":["~/.npm"]}}}|置き換えられる
 pnpm のホーム|{"sandbox":{"filesystem":{"allowWrite":["~/Library/pnpm"]}}}|置き換えられる
+Playwright のブラウザー（macOS）|{"sandbox":{"filesystem":{"allowWrite":["~/Library/Caches/ms-playwright"]}}}|置き換えられる
+Playwright のブラウザー（Linux）|{"sandbox":{"filesystem":{"allowWrite":["~/.cache/ms-playwright/chromium-1"]}}}|置き換えられる
 LIST
 
 # check: PATH に入る場所への書き込みを断る。

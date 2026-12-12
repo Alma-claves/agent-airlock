@@ -349,7 +349,7 @@ MCP は、サーバーが渡す説明文を信じてツールを選ぶ仕組み�
 |---|---|
 | 置ける項目は、`sandbox.excludedCommands`、`sandbox.filesystem.allowRead`・`allowWrite`、`sandbox.network.allowedDomains`・`allowMachLookup`・`allowLocalBinding`（`true` だけ）、`permissions.allow`・`deny`（`Bash(...)` だけ）である | 断る |
 | どの値も、3 章の判定で `refuse` にならない | 断る。`confirm` の値は、保存のときに `--yes` が要る |
-| 書き込みの場所が、サンドボックスの外で動くプログラムやその設定を置き換えられる場所でない（`~/.gradle`、`~/.m2`、npm の `_npx`、corepack の置き場所、pnpm のホーム、`PATH` のディレクトリ） | 断る |
+| 書き込みの場所が、サンドボックスの外で動くプログラムやその設定を置き換えられる場所でない（`~/.gradle`、`~/.m2`、npm の `_npx`、corepack の置き場所、Playwright のブラウザーの置き場所、pnpm のホーム、`PATH` のディレクトリ） | 断る |
 | `excludedCommands` のどのコマンドにも、`permissions.allow` か `deny` の規則がある。`permissions.allow` は、`excludedCommands` のコマンドの操作だけである | 断る |
 | `git` の禁止には、`git * <操作>` の形も並ぶ | 断る |
 | 同梱のプロファイル（`--bundled`）は、接続先にワイルドカードを使わず、パスを `~/` で始める | 断る |
