@@ -1,43 +1,43 @@
 <!--
-書き方は docs/ja/CONTRIBUTING.md の 3 章にあります。該当しない節は消さずに「なし」と書いてください。
-宛先は develop です。main に出すのは、リリースと緊急の修正の PR だけです。違う点は同じ文書の 5 章にあります。
+How to write this is in section 3 of docs/CONTRIBUTING.md. Do not remove a section that does not apply. Write None in it.
+The base is develop. Only release and hotfix PRs go to main. What differs is in section 5 of the same document.
 -->
 
-## 概要
+## Summary
 
-<!-- 何を、なぜ変えるのかを 1〜3 文で書く -->
+<!-- What changes and why, in one to three sentences -->
 
-## 変更
+## Changes
 
-<!-- 変更の中身を箇条書きにする。ファイルの名前だけでなく、何がどう変わるかを書く -->
+<!-- A list of what changes and how, not only the names of the files -->
 
 -
 
-## 変えないもの
+## What does not change
 
-<!-- レビューする人が「これも変わるのか」と迷いそうなものを書く -->
+<!-- Things that a reviewer might wonder about -->
 
-## 利用者への影響
+## Effect on users
 
-<!-- 導入し直したときに変わること、利用者が行う作業を書く。許可を広げる変更は、何ができるようになるかと、その理由を必ず書く -->
+<!-- What changes when users install again, and what they have to do. For a change that widens what is allowed, always write what becomes possible and why -->
 
-## テスト
+## Tests
 
-<!-- 実際に実行したものだけを、出力のとおりに書く。実行していないものは、その理由を書く -->
+<!-- Only the commands you actually ran, with the results as printed. For what you did not run, the reason -->
 
-| コマンド | 結果 |
+| Command | Result |
 |---|---|
 | `sh tests/run.sh` | |
 | `TEST_SHELL=/bin/dash /bin/dash tests/run.sh` | |
 
-## レビュー
+## Review
 
-<!-- PR の前に受けたレビューと、指摘への対応を書く。直さなかった指摘は理由を書く -->
+<!-- The reviews done before the PR and how the findings were handled. For a finding you did not fix, the reason -->
 
-## 確認
+## Checklist
 
-- [ ] 宛先が正しい（`develop`。リリースと緊急の修正だけ `main`）
-- [ ] 全テストが `/bin/sh` と `/bin/dash` の両方で通った
-- [ ] 利用者に関係する変更を、英語版と日本語版の CHANGELOG に書いた（リリースと緊急の修正では、版の見出しの下にある）
-- [ ] 文書、スキル、ルールの変更を、英語版と日本語版の両方に入れた
-- [ ] 差分とコミットのメッセージに、公開してはいけないものがない
+- [ ] The base is right (`develop`; only releases and hotfixes go to `main`)
+- [ ] All the tests pass with both `/bin/sh` and `/bin/dash`
+- [ ] A change that matters to users is in both the English and the Japanese changelog (for releases and hotfixes, under the heading of the version)
+- [ ] A change to a document, a skill, or the rules is in both the English and the Japanese version
+- [ ] Nothing that must not be public is in the diff or the commit messages

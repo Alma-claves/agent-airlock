@@ -25,7 +25,7 @@ language_leftover() {
         | "\(input_line_number): \(.)"' "$1" | cut -c1-200
 }
 
-for file in install.sh tools/*.sh lib/* skills/*/scripts/* tests/*.sh .github/workflows/*.yml \
+for file in install.sh tools/*.sh lib/* skills/*/scripts/* tests/*.sh .github/workflows/*.yml .github/pull_request_template.md \
     README.md CHANGELOG.md docs/*.md rules/*.md skills/*/SKILL.md; do
     [ "$file" = tests/test_language.sh ] && continue
     assert_empty "$file: no Japanese remains" "$(language_leftover "$file")"
