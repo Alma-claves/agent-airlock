@@ -322,10 +322,10 @@ assert_contains "SKILL.md: Claude は expect の値を示さない" "$ONBOARD_SK
 
 # 場所を求める処理の写しの数を書いた注記は、5 か所の一覧である。
 assert_empty "スクリプト: 写しの数を 4 か所と書いた注記がない" \
-    "$(grep -n '4 か所を変える' skills/sandbox-allow/scripts/*.sh "$ONBOARD_SCRIPT")"
+    "$(grep -n 'change all 4 places' skills/sandbox-allow/scripts/*.sh "$ONBOARD_SCRIPT")"
 for script in skills/sandbox-allow/scripts/allow.sh skills/sandbox-allow/scripts/deny-prompt-hook.sh \
     skills/sandbox-allow/scripts/detect-hook.sh skills/sandbox-allow/scripts/mcp-allow-hook.sh "$ONBOARD_SCRIPT"; do
-    assert_contains "${script}: 写しの数を 5 か所と書く" "$(cat "$script")" "変えるときは 5 か所を変える"
+    assert_contains "${script}: 写しの数を 5 か所と書く" "$(cat "$script")" "change all 5 places"
 done
 
 for aspect in "Operator and implementation" "Type" "Authentication" "Write tools" "Outside input" "Annotations"; do

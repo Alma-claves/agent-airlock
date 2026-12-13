@@ -1,8 +1,8 @@
 #!/bin/sh
-# Claude Code のユーザー設定に、サンドボックスの許可の値を追加してよいかを判定し、
-# 利用者が自分のシェルで add を実行したときに追加する。
+# Check whether a sandbox allowance may be added to the user settings of Claude Code, and add it when the user runs
+# add in their own shell.
 #
-# 使い方:
+# Usage:
 #   sh allow.sh check KIND VALUE [--settings PATH] [--home PATH]
 #   sh allow.sh add KIND VALUE --reason TEXT [--deny PATTERN]... [--allow PATTERN]...
 #                  [--yes] [--dry-run] [--settings PATH] [--home PATH]
@@ -14,36 +14,38 @@
 #   dir         permissions.additionalDirectories
 #   exclude     sandbox.excludedCommands
 #   machlookup  sandbox.network.allowMachLookup
-#   mcpallow    permissions.allow の MCP のツール（mcp__<サーバー>__<ツール> か mcp__<サーバー>__*）
-#   mcpdeny     permissions.deny の MCP のツール（mcp__<サーバー>__<ツール>）
-#   mcpserver   allowedMcpServers の遠隔の MCP サーバー（https:// の URL。{"serverUrl": URL} の形で足す）
-#               stdio のサーバー（serverCommand）は扱わない。コマンドと引数の完全な一致を、1 つの引数で
-#               安全に受け取れないためである。利用者が設定ファイルに直接書く
+#   mcpallow    MCP tools in permissions.allow (mcp__<server>__<tool> or mcp__<server>__*)
+#   mcpdeny     MCP tools in permissions.deny (mcp__<server>__<tool>)
+#   mcpserver   remote MCP servers in allowedMcpServers (an https:// URL, added in the form {"serverUrl": URL})
+#               stdio servers (serverCommand) are not handled, because an exact match of the command and its
+#               arguments cannot be received safely in one argument. The user writes them in the settings file directly
 #
-# 環境変数:
-#   SANDBOX_ALLOW_LOG              変更を記録するファイル。既定は ~/.claude/sandbox-allow.log
-#   SANDBOX_ALLOW_EXTRA_PROTECTED  追加で保護するパス。ホームからの相対パスを「:」で区切る
+# Environment variables:
+#   SANDBOX_ALLOW_LOG              The file that logs changes. The default is ~/.claude/sandbox-allow.log
+#   SANDBOX_ALLOW_EXTRA_PROTECTED  More paths to protect. Paths relative to the home directory, separated by colons
 #
-# 判定:
-#   refuse   書き込まない
-#   confirm  --yes を指定したときだけ書き込む
-#   ok       書き込む
+# Results:
+#   refuse   does not write
+#   confirm  writes only when --yes is given
+#   ok       writes
 #
-# 出力は「key: value」の行である。check は、判定したときは結果によらず終了コード 0 を返す。判定できない
-# ときは結果を出さずに 0 以外を返す。判定に要るホームのパスを読めない（制御文字を含むなど）ときは 1、
-# 使い方の誤り（値に制御文字を含むなど）、jq がないとき、スクリプトの場所か lib.sh を読めないときは 2 である。
-# add は、断ったときと書き込めないときに 1 を返し、使い方の誤りなどは check と同じく 2 を返す。
+# The output is key: value lines. check returns exit code 0 whenever it has judged, whatever the result. When it
+# cannot judge, it prints no result and returns a non-zero code: 1 when the home path needed for the check cannot be
+# read (it has a control character, for example), and 2 for a usage error (a value with a control character, for
+# example), when jq is missing, or when the location of the script or lib.sh cannot be read.
+# add returns 1 when it refuses and when it cannot write, and 2 for usage errors and the like, the same as check.
 set -u
 LC_ALL=C
 export LC_ALL
 
-# スクリプトの場所は、外の道具（dirname）を使わずに求める。道具が失敗すると、作業ディレクトリの lib.sh を
-# 読み込んでしまうためである。lib.sh を読む前なので共有できず、allow.sh、deny-prompt-hook.sh、detect-hook.sh、
-# mcp-allow-hook.sh と、スキル mcp-onboard の apply-list.sh に同じ処理がある。変えるときは 5 か所を変える。
-# 失敗したときの終わり方だけは、スクリプトの役割ごとに違う（allow.sh と apply-list.sh は exit 2、detect-hook.sh と
-# deny-prompt-hook.sh は exit 0、mcp-allow-hook.sh は deny_fallback）。
-# $0 に / がないのは、作業ディレクトリのスクリプトを名前だけで実行したときである。シェルが PATH から探した
-# ときも / がなくなるため、作業ディレクトリにそのスクリプトがなければ止める。
+# Find the location of the script without outside tools (dirname). If a tool failed, the lib.sh in the working
+# directory would be loaded. This runs before lib.sh is loaded, so it cannot be shared: allow.sh, deny-prompt-hook.sh,
+# detect-hook.sh, mcp-allow-hook.sh, and apply-list.sh of the mcp-onboard skill have the same code. When you change
+# it, change all 5 places.
+# Only the way to stop on a failure differs by the role of the script (exit 2 in allow.sh and apply-list.sh, exit 0
+# in detect-hook.sh and deny-prompt-hook.sh, deny_fallback in mcp-allow-hook.sh).
+# $0 has no / when a script in the working directory was run by its name alone. It also has no / when the shell
+# found it in PATH, so stop if the script is not in the working directory.
 case $0 in
     */*) SCRIPT_DIR=${0%/*} ;;
     *)
@@ -58,20 +60,21 @@ CREDENTIAL_PATHS=".ssh:.gnupg:.aws:.azure:.config/gcloud:.config/gh:.docker:.kub
 CREDENTIAL_PATHS="$CREDENTIAL_PATHS:.git-credentials:.config/op:Library/Keychains"
 CREDENTIAL_PATHS="$CREDENTIAL_PATHS:.okta:.vault-token:.terraformrc:.terraform.d/credentials.tfrc.json"
 STARTUP_PATHS=".zshrc:.zshenv:.zprofile:.zlogin:.zlogout:.bashrc:.bash_profile:.bash_login:.bash_logout:.profile:Library/LaunchAgents:.config/autostart:.config/systemd"
-# 利用者のシェルやサンドボックスの外で動く道具（git など）が読み込み、そこから処理を動かしうるファイルと、
-# PATH に入りやすい場所。
+# Files that the user shell or tools that run outside the sandbox (such as git) load and that can start code from
+# there, and places that are likely to be in PATH.
 STARTUP_PATHS="$STARTUP_PATHS:.config/fish:.inputrc:.vimrc:.gitconfig:.config/git:.local/bin"
 PROTECTED_PATHS="$CREDENTIAL_PATHS:$STARTUP_PATHS:.claude:.claude.json:${SANDBOX_ALLOW_EXTRA_PROTECTED:-}"
-# write と dir で断る、ホームの外のシステムの場所（小文字）。書き込めると、利用者やシステムが動かすプログラムと
-# 設定を書き換えられる。
+# System places outside the home directory that write and dir refuse (lowercase). Being able to write there would
+# allow changing programs and settings that the user or the system runs.
 SYSTEM_PATHS="/etc:/private/etc:/usr:/bin:/sbin:/system:/library:/applications:/opt/homebrew:/opt/local"
 USAGE_MESSAGE="Usage: allow.sh check|add KIND VALUE [options]"
-# 判定に使う処理が失敗したときの理由。
+# The reason when a step used for the check fails.
 CANNOT_JUDGE="A step needed for the check failed, so it cannot be verified"
 
 RESULT=""
 REASON=""
-# 判定した値（接続先は小文字にし、パス以外は前後の空白を除いたもの）。add はこの値を書き込む。
+# The checked value (hosts in lowercase, and values other than paths with spaces removed at both ends). add writes
+# this value.
 JUDGED_VALUE=""
 
 verdict() {
@@ -98,13 +101,14 @@ key_name() {
     key_path "$1" | jq -r 'join(".")'
 }
 
-# --- 判定 -----------------------------------------------------------------------------------
+# --- Checks ---------------------------------------------------------------------------------
 
-# 保護対象のパス（ホームからの相対パス）を、ホームの下のパスと、そのシンボリックリンクの実体として、小文字
-# （ASCII の英字だけ）で 1 行ずつ出力する。第 1 引数はホーム、第 2 引数はそれを小文字にしたもの、第 3 引数は
-# 相対パス、第 4 引数はそれを小文字にしたものである。小文字にするのは、ホームと相対パスを 1 回ずつと、実体が
-# ホームの下のパスと違うときの実体だけにする（一覧の全体を 1 文字ずつ小文字にすると遅いため）。実体を解決
-# できないか、小文字にできなければ偽を返す。
+# Print a protected path (relative to the home directory) as the path under the home directory and as the real path
+# of its symlinks, one per line, in lowercase (ASCII letters only). Argument 1 is the home directory, argument 2 is
+# that in lowercase, argument 3 is the relative path, and argument 4 is that in lowercase. Lowercasing is done only
+# once each for the home directory and the relative path, and for the real path only when it differs from the path
+# under the home directory (lowercasing the whole list one character at a time is slow). Return false if the real
+# path cannot be resolved or made lowercase.
 protected_entry_under() {
     _path="$1/$3"
     _real=$(sa_resolve "$_path") && [ -n "$_real" ] || return 1
@@ -114,22 +118,23 @@ protected_entry_under() {
     printf '%s\n' "$_real_lower"
 }
 
-# 保護対象のパスの 1 つを、HOME_DIR と REAL_HOME のそれぞれの下について出力する。2 つが同じなら 1 回だけ出す。
-# HOME_LOWER と REAL_HOME_LOWER を先に用意しておく（prepare_protected）。
+# Print one protected path under each of HOME_DIR and REAL_HOME. If the two are the same, print it only once.
+# Prepare HOME_LOWER and REAL_HOME_LOWER first (prepare_protected).
 protected_entry() {
     _rel_lower=$(sa_lower "$1") && [ -n "$_rel_lower" ] || return 1
     protected_entry_under "$HOME_DIR" "$HOME_LOWER" "$1" "$_rel_lower" || return 1
     [ "$REAL_HOME" = "$HOME_DIR" ] || protected_entry_under "$REAL_HOME" "$REAL_HOME_LOWER" "$1" "$_rel_lower"
 }
 
-# 保護対象のパスの一覧を、小文字で出力する。1 つでも作れなければ、一部が欠けた一覧で判定しないよう、偽を返す。
+# Print the list of protected paths in lowercase. If even one cannot be built, return false, so that no check runs
+# on a partial list.
 protected_list() {
     sa_each : protected_entry "$PROTECTED_PATHS"
 }
 
-# 保護対象の一覧（PROTECTED_LIST）と、小文字にしたホームとその実体（HOME_LOWER、REAL_HOME_LOWER）を用意する。
-# 大文字と小文字の扱いは、lib.sh の sa_lower の説明を参照する。用意できなければ、verdict で refuse にして
-# 偽を返す。
+# Prepare the list of protected paths (PROTECTED_LIST) and the home directory and its real path in lowercase
+# (HOME_LOWER, REAL_HOME_LOWER). For how case is handled, see the explanation of sa_lower in lib.sh. If they cannot
+# be prepared, set refuse with verdict and return false.
 prepare_protected() {
     if [ -z "$REAL_HOME" ]; then
         verdict refuse "Cannot resolve the symlinks of the home directory"
@@ -144,17 +149,17 @@ prepare_protected() {
         verdict refuse "Cannot build the list of protected paths"
         return 1
     fi
-    # 保護対象のパスに ASCII 以外の文字があると、重なるかの比べを確かめられない。一覧はホームとその実体から
-    # 作るため、ホームのパスに ASCII 以外の文字があるときも、ここで断る。小文字にする処理は ASCII 以外の
-    # バイトを変えないため、小文字にした一覧で確かめる。
+    # If a protected path has a character outside ASCII, the overlap comparison cannot be verified. The list is built
+    # from the home directory and its real path, so a home path with a character outside ASCII is also refused here.
+    # Lowercasing does not change bytes outside ASCII, so the lowercase list is checked.
     if ! sa_each "$SA_NL" sa_is_printable_ascii "$PROTECTED_LIST"; then
         verdict refuse "A protected path (including the home directory and its real path) has a character outside printable ASCII, so overlap cannot be ruled out"
         return 1
     fi
 }
 
-# 第 1 引数（小文字のパス）が保護対象（PROTECTED_LIST）に重なれば真を返す。一覧が空なら、作れなかったと
-# みなして真を返す（lib.sh の sa_each は、空の一覧に偽を返す）。
+# Return true if argument 1 (a lowercase path) overlaps a protected path (PROTECTED_LIST). If the list is empty,
+# treat it as not built and return true (sa_each of lib.sh returns false for an empty list).
 touches_protected() (
     target=$1
     is_apart() {
@@ -163,8 +168,8 @@ touches_protected() (
     ! sa_each "$SA_NL" is_apart "$PROTECTED_LIST"
 )
 
-# 第 1 引数のパスが SYSTEM_PATHS のどれかに重なれば（その中にあるか、それを含めば）真を返す。小文字にできない
-# ときも真を返す。
+# Return true if the path in argument 1 overlaps any of SYSTEM_PATHS (is inside it or contains it). Also return true
+# if it cannot be made lowercase.
 touches_system() (
     target=$(sa_lower "$1") && [ -n "$target" ] || exit 0
     is_apart() {
@@ -173,8 +178,8 @@ touches_system() (
     ! sa_each : is_apart "$SYSTEM_PATHS"
 )
 
-# 第 1 引数のパスを調べ、断るときは verdict で RESULT と REASON を refuse にして真を返す。調べる処理が
-# 失敗したときも断る。
+# Examine the path in argument 1. To refuse it, set RESULT and REASON to refuse with verdict and return true. Also
+# refuse when a step of the examination fails.
 path_is_refused() {
     if ! lowered=$(sa_lower "$1") || [ -z "$lowered" ]; then
         verdict refuse "$CANNOT_JUDGE"
@@ -193,8 +198,8 @@ path_is_refused() {
     return 1
 }
 
-# 判定するパスの書き方を確かめ、~ を展開したものを EXPANDED に入れる。書き方が正しくなければ、verdict で
-# refuse にして偽を返す。
+# Check how the path to be checked is written, and put it with ~ expanded in EXPANDED. If it is not written
+# correctly, set refuse with verdict and return false.
 expand_path() {
     case "$1" in
         *\** | *\?* | *\[* | *\]* | *\{* | *\}*)
@@ -208,8 +213,9 @@ expand_path() {
             return 1
             ;;
     esac
-    # 展開されうる文字か前後の空白を含む値は、Claude Code がどう読むかを確かめていないため、
-    # 保護対象に重なるかを確かめられない（問いのフックと同じ集合。lib.sh の sa_is_unreproducible）。
+    # For a value with a character that could be expanded or with spaces at either end, how Claude Code reads it has
+    # not been verified, so overlap with protected paths cannot be verified (the same set as the prompt hook.
+    # sa_is_unreproducible of lib.sh).
     if sa_is_unreproducible "$1"; then
         verdict refuse "The path has a character that could be expanded (\$ % \` \\) or surrounding spaces, so overlap with protected paths cannot be ruled out"
         return 1
@@ -235,12 +241,14 @@ judge_path() {
         verdict refuse "Cannot resolve the symlinks"
         return
     fi
-    # 判定するパスに ASCII 以外の文字があると、保護対象に重なるかの比べを確かめられない（lib.sh の sa_lower の説明）。
+    # If the path to check has a character outside ASCII, the overlap comparison with protected paths cannot be
+    # verified (see the explanation of sa_lower in lib.sh).
     if ! sa_is_printable_ascii "$normalized" || ! sa_is_printable_ascii "$resolved"; then
         verdict refuse "The path has a character outside printable ASCII, so overlap with protected paths cannot be ruled out"
         return
     fi
-    # /System/Volumes/Data の下は、/ の下と同じ場所を違う書き方で指す（lib.sh の sa_is_data_volume_alias）。
+    # A path under /System/Volumes/Data points to the same place as one under /, written differently
+    # (sa_is_data_volume_alias of lib.sh).
     if sa_is_data_volume_alias "$normalized" || sa_is_data_volume_alias "$resolved"; then
         verdict refuse "Paths under /System/Volumes/Data are aliases of paths under /, so overlap with protected paths cannot be ruled out. Write the path under /"
         return
@@ -332,7 +340,8 @@ judge_domain() {
     fi
 }
 
-# 第 1 引数（小文字のホスト名）が、誰でもサブドメインを持てる共有のホスティングの名前か、その下なら真を返す。
+# Return true if argument 1 (a lowercase host name) is the name of a shared hosting service where anyone can have a
+# subdomain, or is under it.
 is_shared_hosting() {
     case "$1" in
         github.io | *.github.io | githubusercontent.com | *.githubusercontent.com | vercel.app | *.vercel.app \
@@ -371,7 +380,8 @@ is_interpreter() {
     return 1
 }
 
-# 第 1 引数のコマンドの名前が、作業ディレクトリの設定ファイルやビルドの定義から処理を動かせる道具なら真を返す。
+# Return true if the command name in argument 1 is a tool that can run steps from config files or build definitions
+# in the working directory.
 runs_project_code() {
     case "$1" in
         make | gmake | cmake | npm | yarn | pnpm | git | java | mvn | gradle | cargo | go | rake | bundle | pip | pip3 | uv | poetry | tox)
@@ -387,8 +397,8 @@ judge_exclude() {
         return
     fi
     JUDGED_VALUE=$pattern
-    # macOS は ſ（U+017F）を s と同じ名前として扱うため、ASCII 以外の文字を含むコマンドの名前は、
-    # インタープリタかを確かめられない（lib.sh の sa_lower の説明）。
+    # macOS treats ſ (U+017F) as the same name as s, so for a command name with a character outside ASCII, it cannot
+    # be verified whether it is an interpreter (see the explanation of sa_lower in lib.sh).
     if ! sa_is_printable_ascii "$pattern"; then
         verdict refuse "The pattern has a character outside printable ASCII, so the command cannot be identified"
         return
@@ -436,8 +446,9 @@ judge_exclude() {
         verdict confirm "$command_name runs steps written in config or build files of the working directory, so those steps would also run outside the sandbox"
         return
     fi
-    # 外で動くコマンドには、ファイルと通信の制限がかからない。接続先を引数で変えられる道具（curl など）や、
-    # ほかのプログラムを起動できる道具（vim、tar など）は数えきれないため、一覧に当たらなくても ok にしない。
+    # A command that runs outside the sandbox has no file or network limits. Tools whose host can be changed by
+    # arguments (such as curl) and tools that can start other programs (such as vim and tar) are too many to list,
+    # so a command that is not in the list does not get ok either.
     verdict confirm "$command_name would run outside the sandbox with no file or network limits. Check that its arguments cannot change the destination or start other programs. Put write and publish operations in --deny and the rest in --allow"
 }
 
@@ -467,9 +478,10 @@ judge_machlookup() {
 
 MCP_FORM_REFUSAL="Write one MCP tool as mcp__<server>__<tool> or mcp__<server>__* (names use only letters, digits, _ . and -; no mcp__*, mcp__<server>, wildcards inside a name, parentheses, or spaces)"
 
-# 第 1 引数が MCP のツールの規則として受け付ける形なら、完全な名前は full、サーバーのすべてのツールは server を
-# 出して真を返す。ほかの形は偽を返す。mcp-allow-hook.sh の MATCH_FILTER が数える形のうち、名前が英数字と _ . - だけの
-# ものに限る（フックが数えない形を足させない）。サーバーの名前は、mcp__ の後の最初の __ の前までとする。
+# If argument 1 has a form accepted as an MCP tool rule, print full for a full name or server for all tools of a
+# server, and return true. Return false for other forms. Only forms that MATCH_FILTER of mcp-allow-hook.sh counts and
+# whose names have only letters, digits, and _ . - are accepted (so that forms the hook does not count cannot be
+# added). The server name runs up to the first __ after mcp__.
 mcp_rule_form() {
     case "$1" in
         mcp__*) ;;
@@ -496,10 +508,11 @@ mcp_rule_form() {
     printf full
 }
 
-# 設定ファイルの第 1 引数の項目（JSON のパスの配列）を、第 2 引数の jq の式で調べた結果を出す。式は、項目の
-# 値（ないときは null）を受け取り、第 3 引数を $value として使える。設定ファイルがないときは null を渡した結果を出す。読めない（サンドボックスの
-# 中から実行したときなど）か、あるかないかを確かめられないときは unknown を出す。読めるのに JSON でないときと、
-# 式が失敗したときは偽を返す（判定できない）。
+# Print the result of examining the item of the settings file at argument 1 (an array of JSON path parts) with the
+# jq expression in argument 2. The expression receives the value of the item (null when it is missing) and can use
+# argument 3 as $value. If the settings file does not exist, print the result for null. If it cannot be read (when
+# run from inside the sandbox, for example) or it cannot be verified whether it exists, print unknown. If it can be
+# read but is not JSON, or if the expression fails, return false (cannot be judged).
 setting_query() {
     if [ ! -e "$SETTINGS" ]; then
         if sa_is_absent "$SETTINGS"; then
@@ -540,7 +553,7 @@ judge_mcpallow() {
             ;;
     esac
     if [ "$form" = server ]; then
-        # mcp_rule_form はコマンドの置換（サブシェル）で動くため、サーバーの名前はここで取り出す。
+        # mcp_rule_form runs in a command substitution (a subshell), so the server name is taken out here.
         server=${1#mcp__}
         server=${server%%__*}
         verdict confirm "Lets every tool of server ${server} run without approval, including write tools the server adds later. Use it only after checking on the server side that there are no write tools (docs/allowance-flow.md, 7.4)${deny_note}"
@@ -588,8 +601,8 @@ judge_mcpserver() {
             return
             ;;
     esac
-    # 先頭の *. をすべて除き、ポートを除いた名前にドットがなければ、トップレベルドメイン全体に当たる
-    # （domain の *.TLD と同じ扱い）。*.* のようにワイルドカードだけの名前も、ドットのないものとして断る。
+    # After all leading *. are removed, if the name without the port has no dot, it matches a whole top-level domain
+    # (the same as *.TLD for domain). A name of wildcards only, such as *.*, is also refused as a name with no dot.
     name=$host
     while :; do
         case "$name" in
@@ -626,8 +639,9 @@ judge_mcpserver() {
     verdict confirm "Allows connecting to the MCP server at $url. ${range_note}${list_note}"
 }
 
-# 判定して RESULT、REASON、JUDGED_VALUE に入れる。判定の関数が結果を入れずに戻ったときは refuse にする。
-# 書き込む値は判定した値そのものにするため、判定の後に値を作り直さない。
+# Check, and put the results in RESULT, REASON, and JUDGED_VALUE. If the check function returns without setting a
+# result, set refuse.
+# The value to write is the checked value itself, so the value is not built again after the check.
 judge() {
     RESULT=""
     REASON=""
@@ -649,7 +663,7 @@ judge() {
 
 # --- check ----------------------------------------------------------------------------------
 
-# 書き込む要素の JSON を出す。mcpserver は {"serverUrl": 値}、ほかは値の文字列である。
+# Print the JSON of the item to write. For mcpserver it is {"serverUrl": value}, otherwise the value as a string.
 setting_item() {
     if [ "$KIND" = mcpserver ]; then
         jq -cn --arg value "$JUDGED_VALUE" '{serverUrl: $value}'
@@ -659,7 +673,7 @@ setting_item() {
 }
 
 present_in_settings() {
-    # mcpserver は、同じ serverUrl の要素があるかで判定する。
+    # For mcpserver, decide by whether an item with the same serverUrl exists.
     answer=$(jq -r --arg value "$JUDGED_VALUE" --arg kind "$KIND" --argjson key "$(key_path "$KIND")" '
         getpath($key) | if type == "array" then
                           (if $kind == "mcpserver" then any(.[]; type == "object" and .serverUrl == $value)
@@ -720,7 +734,7 @@ permission_rule() {
     esac
 }
 
-# --deny と --allow の規則を検査し、問題があれば RULE_ERROR に理由を入れる。
+# Validate the --deny and --allow rules. If there is a problem, put the reason in RULE_ERROR.
 check_rule() {
     case "$2" in
         Bash\(*\)) ;;
@@ -734,8 +748,8 @@ check_rule() {
         RULE_ERROR="cannot read the $1 rule (${CANNOT_JUDGE}): $2"
         return
     fi
-    # ASCII 以外の文字を含む規則は、Claude Code が実際のコマンドに一致させるかを確かめられない。--deny では、
-    # 効かない規則と一緒に excludedCommands を書き込むことになるため断る。
+    # For a rule with a character outside ASCII, it cannot be verified whether Claude Code matches it to real
+    # commands. With --deny, excludedCommands would be written together with a rule that has no effect, so refuse.
     if ! sa_is_printable_ascii "$body"; then
         RULE_ERROR="the $1 rule has a character outside printable ASCII, so it cannot be verified to match: $2"
         return
@@ -752,8 +766,8 @@ check_rule() {
             RULE_ERROR="this rule cannot be used with $1 (${REASON}): $2"
             return
         fi
-        # --allow は、一緒に外に出すコマンドの操作だけに限る。関係のない広い規則（Bash(rm *) など）を、
-        # exclude の追加にまぎれて permissions.allow に入れさせない。
+        # --allow is limited to operations of the command that goes outside with it. Do not let an unrelated broad
+        # rule (such as Bash(rm *)) slip into permissions.allow along with the addition to exclude.
         if [ "$KIND" = exclude ]; then
             if ! excluded=$(sa_trim "$VALUE"); then
                 RULE_ERROR="cannot compare the $1 rule with the command that runs outside the sandbox (${CANNOT_JUDGE}): $2"
@@ -775,8 +789,8 @@ json_append() {
     printf '%s' "$1" | jq -c --arg item "$2" '. + [$item]'
 }
 
-# 書き込まない理由があれば、それを出して偽を返す。なければ何も出さずに真を返す。理由を出す途中で失敗しても、
-# 偽を返すため書き込まない。
+# If there is a reason not to write, print it and return false. Otherwise print nothing and return true. Even if
+# printing the reason fails, return false, so nothing is written.
 refusal_reason() {
     if [ "$RESULT" = refuse ]; then
         printf '%s' "$REASON"
@@ -824,7 +838,7 @@ prepare_change() {
 }
 
 write_change() {
-    # 設定ファイルがシンボリックリンクなら、リンクを保つために実体に書き込む。
+    # If the settings file is a symlink, write to its real path to keep the link.
     target=$(sa_resolve "$SETTINGS") && [ -n "$target" ] || sa_die "cannot resolve the symlinks of $SETTINGS"
     if ! backup=$(sa_backup "$target") || [ -z "$backup" ]; then
         sa_die "cannot back up $target. Run this in your own terminal (outside the sandbox)"
@@ -841,7 +855,8 @@ write_change() {
     sa_out written yes
 }
 
-# 記録の行を作る。日付か設定項目の名前を作れなければ偽を返す。--reason の値は制御文字を含まない（parse_options）。
+# Build a log line. Return false if the date or the name of the setting cannot be built. The value of --reason
+# has no control characters (parse_options).
 change_record() {
     _day=$(date +%Y-%m-%d) && [ -n "$_day" ] || return 1
     _key=$(key_name "$KIND") && [ -n "$_key" ] || return 1
@@ -882,7 +897,7 @@ run_add() {
     AFTER="$WORK_DIR/after"
     prepare_change
 
-    # cmp は、同じなら 0、違えば 1、比べられなければ 2 を返す。
+    # cmp returns 0 if the files are the same, 1 if they differ, and 2 if they cannot be compared.
     cmp -s "$BEFORE" "$AFTER"
     case $? in
         0)
@@ -894,7 +909,7 @@ run_add() {
         *) sa_die "cannot compare $SETTINGS before and after the change" ;;
     esac
     sa_out already_present no
-    # diff は、違えば 1 を返す。2 以上は失敗である。
+    # diff returns 1 if the files differ. 2 or more means a failure.
     diff -u "$BEFORE" "$AFTER" > "$WORK_DIR/diff"
     [ "$?" -le 1 ] || sa_die "cannot build the diff of $SETTINGS"
     printf 'diff:\n'
@@ -907,7 +922,7 @@ run_add() {
     record_change
 }
 
-# --- 引数 -----------------------------------------------------------------------------------
+# --- Arguments ------------------------------------------------------------------------------
 
 usage_error() {
     sa_die "$1
@@ -971,7 +986,7 @@ main() {
 
     ! sa_has_control "$HOME_DIR" || sa_die "the home directory path has a control character"
     HOME_DIR=$(sa_normalize "$HOME_DIR") && [ -n "$HOME_DIR" ] || sa_die "cannot read the home directory path"
-    # 解決できないときは空にする。パスの判定は refuse にする（judge_path）。
+    # If it cannot be resolved, leave it empty. The path check then gives refuse (judge_path).
     REAL_HOME=$(sa_resolve "$HOME_DIR") || REAL_HOME=""
     SETTINGS=${SETTINGS:-$HOME_DIR/.claude/settings.json}
     if [ "$COMMAND" = check ]; then

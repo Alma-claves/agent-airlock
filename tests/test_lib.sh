@@ -92,7 +92,7 @@ assert_eq "lib.sh: sa_quote の結果をシェルで読むと元の値になる"
 # 違うのは止めるときの終了コードだけである。allow.sh は使い方の誤りと同じ 2 を返し、2 つのフックは、
 # Claude Code の通常の動作を妨げないよう 0 を返す（docs/architecture.md の 4.5）。比べる前に、フックの 0 を 2 にそろえる。
 lib_script_dir() {
-    sed -n '/^# スクリプトの場所は、外の道具/,/^SCRIPT_DIR=\$(CDPATH/p' "$1"
+    sed -n '/^# Find the location of the script without outside tools/,/^SCRIPT_DIR=\$(CDPATH/p' "$1"
 }
 LIB_SCRIPT_DIR=$(lib_script_dir skills/sandbox-allow/scripts/allow.sh)
 assert_contains "lib.sh: スクリプトの場所を求める処理が allow.sh にある" "$LIB_SCRIPT_DIR" 'SCRIPT_DIR=${0%/*}'

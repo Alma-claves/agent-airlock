@@ -1,19 +1,22 @@
 #!/bin/sh
-# 失敗した Bash コマンドがサンドボックスで止まったように見えるときに、止まった接続先やパスを出力から取り出して
-# allow.sh check で判定し、その結果とスキル sandbox-allow の案内を Claude に伝える PostToolUseFailure フック。
+# A PostToolUseFailure hook. When a failed Bash command looks like the sandbox stopped it, it takes the blocked
+# hosts and paths from the output, checks them with allow.sh check, and tells Claude the results and the guidance of
+# the sandbox-allow skill.
 #
-# 標準入力からフックの JSON を読む。判定は設定ファイルを読むだけであり、書き込みも通信もしない。
-# 常に終了コード 0 を返す。jq がないときや入力が想定と異なるときは何も出力しない。
-# エラーの文の形式は Claude Code が保証していないため、検知する語句と取り出す形は少数に限る。
+# Read the hook JSON from standard input. The check only reads settings files. It does not write or use the network.
+# Always return exit code 0. Print nothing when jq is missing or the input is not as expected.
+# Claude Code does not guarantee the format of error messages, so the phrases to detect and the forms to take are
+# kept few.
 
 command -v jq >/dev/null 2>&1 || exit 0
-# スクリプトの場所は、外の道具（dirname）を使わずに求める。道具が失敗すると、作業ディレクトリの lib.sh を
-# 読み込んでしまうためである。lib.sh を読む前なので共有できず、allow.sh、deny-prompt-hook.sh、detect-hook.sh、
-# mcp-allow-hook.sh と、スキル mcp-onboard の apply-list.sh に同じ処理がある。変えるときは 5 か所を変える。
-# 失敗したときの終わり方だけは、スクリプトの役割ごとに違う（allow.sh と apply-list.sh は exit 2、detect-hook.sh と
-# deny-prompt-hook.sh は exit 0、mcp-allow-hook.sh は deny_fallback）。
-# $0 に / がないのは、作業ディレクトリのスクリプトを名前だけで実行したときである。シェルが PATH から探した
-# ときも / がなくなるため、作業ディレクトリにそのスクリプトがなければ止める。
+# Find the location of the script without outside tools (dirname). If a tool failed, the lib.sh in the working
+# directory would be loaded. This runs before lib.sh is loaded, so it cannot be shared: allow.sh, deny-prompt-hook.sh,
+# detect-hook.sh, mcp-allow-hook.sh, and apply-list.sh of the mcp-onboard skill have the same code. When you change
+# it, change all 5 places.
+# Only the way to stop on a failure differs by the role of the script (exit 2 in allow.sh and apply-list.sh, exit 0
+# in detect-hook.sh and deny-prompt-hook.sh, deny_fallback in mcp-allow-hook.sh).
+# $0 has no / when a script in the working directory was run by its name alone. It also has no / when the shell
+# found it in PATH, so stop if the script is not in the working directory.
 case $0 in
     */*) SCRIPT_DIR=${0%/*} ;;
     *)
@@ -23,17 +26,19 @@ case $0 in
 esac
 SCRIPT_DIR=$(CDPATH='' cd -- "${SCRIPT_DIR:-/}" && pwd -P) && [ -n "$SCRIPT_DIR" ] || exit 0
 ALLOW_SCRIPT="$SCRIPT_DIR/allow.sh"
-# lib.sh は判定にだけ使う。ないときは判定を省き、案内だけを返す。
+# lib.sh is used only for the check. Without it, skip the check and return only the guidance.
 HAS_LIB=no
-# 読めない lib.sh を読み込むと、シェルが止まり、何も返さなくなる。読めるときだけ読み込む。
+# Loading a lib.sh that cannot be read stops the shell, and nothing is returned. Load it only when it can be read.
 if [ -f "$SCRIPT_DIR/lib.sh" ] && [ -r "$SCRIPT_DIR/lib.sh" ] && . "$SCRIPT_DIR/lib.sh"; then
     HAS_LIB=yes
 fi
-# lib.sh がないときも案内の文を組み立てられるよう、判定しなかった件数の文は空にする（判定もしないため）。
-# lib.sh の SA_JQ_MESSAGE_DEFS の skipped_note と同じ引数の形にする（tests/test_lib.sh が比べる）。
+# So that the message can be built even without lib.sh, the sentence about values not checked is empty (no check
+# runs either).
+# Use the same argument form as skipped_note in SA_JQ_MESSAGE_DEFS of lib.sh (tests/test_lib.sh compares them).
 [ -n "${SA_JQ_MESSAGE_DEFS:-}" ] || SA_JQ_MESSAGE_DEFS='def skipped_note($total; $done; $max; $noun): "";'
 
-# 検知した語、複合コマンドかどうか、判定する値（{kind, value}。kind が null なら read と write のどちらか）を出す。
+# Print the phrases detected, whether it is a compound command, and the values to check ({kind, value}. A null kind
+# means read or write).
 DETECT_FILTER='
   def phrases:
     ["blocked-by-allowlist", "Operation not permitted", "Read-only file system", "unable to unlink old"];
@@ -41,8 +46,9 @@ DETECT_FILTER='
   def is_compound($command):
     ($command | type) == "string" and any(compound_marks[]; . as $mark | $command | contains($mark));
   def within($path; $dir): ($dir | type) == "string" and ($path == $dir or ($path | startswith($dir + "/")));
-  # 正規表現の時間が出力の長さで増えすぎないよう、出力の末尾だけを読む。ブロックは末尾の 16384 文字、
-  # 道具が表示するパスは、ブロックの前の末尾の 8192 文字から取り出す（jq の length は文字数を数える）。
+  # Read only the end of the output, so that the time for regular expressions does not grow too much with the
+  # length of the output. Take the block from the last 16384 characters, and paths shown by tools from the last 8192
+  # characters before the block (length in jq counts characters).
   def block_limit: 16384;
   def path_limit: 8192;
   def tail($n): if length > $n then .[length - $n:] else . end;
@@ -50,10 +56,10 @@ DETECT_FILTER='
     explode as $c
     | (first(range(($c | length) - 1; -1; -1) | select($c[.] | IN(9, 10, 13, 32) | not)) // -1) as $last
     | $c[:$last + 1] | implode;
-  # Claude Code が出力の末尾に加える <sandbox_violations> のブロックと、その前の出力に分ける。
-  # 終了タグの後に空白しかないときだけ、ブロックとして扱う。出力の途中にある同じ形の行は、
-  # コマンドの出力であり偽装されうるため、ブロックとして扱わない。
-  # jq 1.7 の rindex はバイトの位置を返し、文字の位置と食い違うため、split で分ける。
+  # Split the output into the <sandbox_violations> block that Claude Code adds at its end and the output before it.
+  # Treat it as the block only when nothing but whitespace follows the end tag. A line of the same form in the
+  # middle of the output is command output and can be forged, so it is not treated as the block.
+  # rindex in jq 1.7 returns a byte position, which differs from the character position, so split is used.
   def split_output($error):
     ($error | tail(block_limit) | rtrim_space) as $tail
     | ($tail | split("<sandbox_violations>")) as $parts
@@ -62,8 +68,9 @@ DETECT_FILTER='
       else {block: "", before: $tail}
       end
     | .before |= tail(path_limit);
-  # ブロックの行。例: deny network-outbound example.com:443 (理由)、deny file-write-create /path
-  # 値は、行の終わりか「 (」の直前まで続くものに限る。空白を含むパスの途中で切らないためである。
+  # Lines of the block. Example: deny network-outbound example.com:443 (reason), deny file-write-create /path
+  # A value is taken only when it runs to the end of the line or to just before a space followed by (. This is so
+  # that a path with spaces is not cut in the middle.
   def violations($block):
     [ $block
       | match("deny(?:\\([0-9]+\\))? (network-outbound|file-read[a-z-]*|file-write[a-z-]*) ([^ \n]{1,4096})(?= \\(|\n|$)"; "g")
@@ -73,9 +80,10 @@ DETECT_FILTER='
         else {kind: "read", value: .value}
         end
       | . + {trusted: true} ];
-  # 道具が表示するパス。例: touch: /path: Operation not permitted、cannot touch '"'"'/path'"'"': Read-only file system
-  # パスは、行頭か空白か引用符の直後から始まるものに限る。相対パスの途中の / から取り出さないためである。
-  # 文の中の語をパスと取り違えないよう、空白を含むパスは取り出さない。
+  # Paths shown by tools. Example: touch: /path: Operation not permitted, cannot touch '"'"'/path'"'"': Read-only file system
+  # A path is taken only when it starts at the start of a line or right after a space or a quote. This is so that a
+  # path is not taken from a / in the middle of a relative path.
+  # Paths with spaces are not taken, so that words in a sentence are not mistaken for paths.
   def path_errors($text):
     [ $text | match("(?<![^\\s'"'"'\"])(/[^:'"'"'\\s]{0,4096})'"'"'?: (Operation not permitted|Read-only file system)"; "g")
       | .captures | {kind: (if .[1].string == "Read-only file system" then "write" else null end), value: .[0].string, trusted: false} ];
@@ -91,7 +99,7 @@ DETECT_FILTER='
   | [ $found[] | select(.kind == "domain" or (within(.value; $cwd) | not)) ] as $outside
   | { seen: $seen,
       compound: is_compound($command),
-      # 同じ値は、出てきた順の最初の 1 つにまとめる。種類の分かるものを優先する。
+      # Merge equal values into the first one in order of appearance. Prefer the one whose kind is known.
       targets: (reduce $outside[] as $target ([];
         if any(.[]; .value == $target.value)
         then map(if .value == $target.value and .kind == null then $target else . end)
@@ -99,7 +107,7 @@ DETECT_FILTER='
         end)) }
 '
 
-# 判定の結果から、Claude に伝える文を作る。
+# Build the message for Claude from the check results.
 MESSAGE_FILTER='
   def compound_note:
     " The command has a pipe, &&, ;, a redirect or similar, so it ran inside the sandbox even if it starts with a tool in excludedCommands. Running that tool on its own may succeed.";
@@ -125,8 +133,9 @@ MESSAGE_FILTER='
                + ($checks | map(result_line) | join("\n"))
                + skipped_note($detected.targets | length; $checks | length; $max; "value")
                + "\nEach result is about the exact value seen in the output."
-               # 出力の末尾のブロックも、違反がなく Claude Code がブロックを付けないときは、コマンドが偽装できる。
-               # どの値も確かめられないため、利用者が実行するコマンドは付けない（docs/architecture.md の制約 81）。
+               # Even the block at the end of the output can be forged by the command when there is no violation and
+               # Claude Code adds no block. None of the values can be verified, so no command for the user to run
+               # is included (docs/architecture.md, limitation 81).
                + " The values come from command output and can be forged, so no command for the user is included."
                + (if any($checks[]; .trusted | not) then " Values taken from outside the trailing <sandbox_violations> block may not even have been printed by the tool." else "" end)
                + (if any($checks[]; .kind == null) then " For read or write, the result is the same either way." else "" end)
@@ -145,9 +154,9 @@ detected=$(printf '%s' "$input" | jq -c "$DETECT_FILTER" 2>/dev/null) || exit 0
 
 checks='[]'
 if [ -f "$ALLOW_SCRIPT" ] && [ "$HAS_LIB" = yes ]; then
-    # read と write の判定は同じであるため、どちらか分からないときは write で判定する。
+    # The check is the same for read and write, so check with write when it is not known which one it is.
     targets=$(printf '%s' "$detected" | jq -c '.targets | map(. + {check: (.kind // "write")})' 2>/dev/null) || targets='[]'
-    # 判定できなかったときは、一部が欠けた結果を示さず、案内だけにする。
+    # If the check fails, do not show partial results. Return only the guidance.
     checks=$(sa_check_targets "$ALLOW_SCRIPT" "$targets") && [ -n "$checks" ] || checks='[]'
 fi
 

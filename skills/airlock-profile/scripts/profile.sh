@@ -1,43 +1,46 @@
 #!/bin/sh
-# プロファイル（標準の設定に重ねる、言語やツールごとの追加分の JSON）を検査し、利用者が自分のターミナルで
-# save を実行したときに、自作のプロファイルとして保存する。
+# Check a profile (JSON with additions for a language or tool, laid over the base settings), and save it as your own
+# profile when the user runs save in their own terminal.
 #
-# 使い方:
+# Usage:
 #   sh profile.sh check FILE [--bundled] [--home PATH]
 #   sh profile.sh save FILE [--apply --expect SHA256 [--yes]] [--home PATH]
 #   sh profile.sh show NAME [--home PATH]
 #   sh profile.sh candidates [--home PATH]
 #
-#   check       FILE を検査する。何も書き込まない。install.sh も、自作のプロファイルを重ねる前に呼ぶ
-#   save        FILE を ~/.claude/agent-airlock/profiles/<名前>.json に保存する。名前は FILE の名前から取る。
-#               --apply がなければ、検査の結果と差分と FILE の検査値（expect:）を示すだけで、書き込まない
-#   show        保存した自作のプロファイルを示す
-#   candidates  ユーザー設定にあり、install.sh の台帳にない値（利用者が個別に追加した許可）を、プロファイルの形で示す
+#   check       Check FILE. Writes nothing. install.sh also calls it before it lays your own profiles over the settings
+#   save        Save FILE to ~/.claude/agent-airlock/profiles/<name>.json. The name is taken from the name of FILE.
+#               Without --apply, it only shows the check result, the diff, and the checksum of FILE (expect:), and
+#               does not write
+#   show        Show a saved profile of your own
+#   candidates  Show, in the form of a profile, the values that are in the user settings but not in the manifest of
+#               install.sh (allowances the user added one by one)
 #
-#   --bundled   同梱のプロファイル（config/profiles）として検査する。ワイルドカードの接続先と、~/ で始まらない
-#               パスも断る
-#   --expect    利用者が自分のターミナルで実行した、--apply のない save の出力の expect: の値
-#   --yes       確認が要る値（confirm）があるときに要る
-#   --home      ホームディレクトリ。既定は $HOME
+#   --bundled   Check it as a bundled profile (config/profiles). Also refuses wildcard hosts and paths that do not
+#               start with ~/
+#   --expect    The expect: value from the output of save without --apply that the user ran in their own terminal
+#   --yes       Needed when there are values that need confirmation (confirm)
+#   --home      The home directory. The default is $HOME
 #
-# save、show、candidates は、サンドボックスの中からは読めない場所を使うため、利用者が自分のターミナルか ! で
-# 実行する。Claude が実行するのは check だけである（docs/architecture.md の原則 2）。
+# save, show, and candidates use locations that cannot be read from inside the sandbox, so the user runs them in their
+# own terminal or with !. Claude runs only check (Principle 2 in docs/architecture.md).
 #
-# 環境変数:
-#   SA_SHELL    allow.sh を実行するシェル。/bin/sh か /bin/dash だけを受け付ける。既定は /bin/sh
+# Environment variables:
+#   SA_SHELL    The shell that runs allow.sh. Only /bin/sh or /bin/dash is accepted. The default is /bin/sh
 #
-# 終了コード: 0 成功（check は ok か confirm）、1 断った値がある・書き込めない、2 使い方の誤りか、道具がない
+# Exit codes: 0 success (check is ok or confirm), 1 some values were refused or a write failed, 2 wrong usage or a
+#             missing tool
 set -u
 LC_ALL=C
 export LC_ALL
 
-# パスを付けて呼ばれたときだけ動く。名前だけで呼ばれると、スクリプトの場所を確かめられない。
+# Run only when called with a path. When called by its name alone, the location of the script cannot be checked.
 case $0 in
     */*) ;;
     *) exit 2 ;;
 esac
 SCRIPT_DIR=$(CDPATH='' cd -- "${0%/*}/" && pwd -P) && [ -n "$SCRIPT_DIR" ] || exit 2
-# 導入先でもリポジトリでも、skills/ の下に sandbox-allow が並ぶ。
+# Both after installation and in the repository, sandbox-allow is next to this skill under skills/.
 ALLOW_DIR="$SCRIPT_DIR/../../sandbox-allow/scripts"
 [ -f "$ALLOW_DIR/lib.sh" ] && [ -f "$ALLOW_DIR/allow.sh" ] || {
     printf '%s\n' "error: the sandbox-allow skill was not found. Install it with install.sh" >&2
@@ -46,12 +49,14 @@ ALLOW_DIR="$SCRIPT_DIR/../../sandbox-allow/scripts"
 . "$ALLOW_DIR/lib.sh" || exit 2
 
 USAGE="Usage: sh profile.sh check FILE [--bundled] | save FILE [--apply --expect SHA256 [--yes]] | show NAME | candidates"
-# 同梱のプロファイルの名前。自作のプロファイルには使えない（tests/test_profile.sh が config/profiles と比べる）。
+# The names of the bundled profiles. Your own profiles cannot use them (tests/test_profile.sh compares them with
+# config/profiles).
 BUNDLED_NAMES="docker go jvm local-server macos node python"
-# 書き込みを許可すると、サンドボックスの外で動くプログラムやその設定を置き換えられる場所（ホームからの相対パス）。
-# 中も、それを含む場所も断る。
+# Locations where allowing writes would let programs that run outside the sandbox, or their settings, be replaced
+# (paths relative to the home directory). Refuse both what is inside them and the locations that contain them.
 UNSAFE_WRITE_TREES=".gradle:.m2:.npm/_npx:.cache/node/corepack:Library/Caches/ms-playwright:.cache/ms-playwright"
-# PATH に入る場所。その場所か、それを含む場所を断る。中の store などは断らない。
+# Locations that go into PATH. Refuse the location or a location that contains it. Do not refuse store and other
+# locations inside it.
 UNSAFE_WRITE_HOMES="Library/pnpm:.local/share/pnpm"
 
 usage_error() {
@@ -59,9 +64,9 @@ usage_error() {
 $USAGE" 2
 }
 
-# --- 検査 -----------------------------------------------------------------------------------
+# --- Check -----------------------------------------------------------------------------------
 
-# 形の誤りを 1 行に 1 つ出す。形が正しければ何も出さない。
+# Print one format error per line. Print nothing if the format is correct.
 STRUCTURE_FILTER='
   def unknown_keys($path; $known):
     (keys_unsorted - $known)[] | "\(($path + [.]) | join(".")) cannot be set in a profile";
@@ -102,7 +107,7 @@ STRUCTURE_FILTER='
     list_at(["permissions", "deny"])
   end'
 
-# 規則どうしの食い違いを 1 行に 1 つ出す。形の検査を通ったものだけに使う。
+# Print one conflict between rules per line. Use it only on what passed the format check.
 RULE_FILTER='
   def body: ltrimstr("Bash(") | rtrimstr(")");
   (.sandbox.excludedCommands // []) as $excluded
@@ -125,7 +130,7 @@ RULE_FILTER='
       | "permissions.deny: \($rule) needs \($wide) next to it"),
     (if ([.. | scalars] | length) == 0 then "no values to set" else empty end)'
 
-# 判定する値を「種類 値」の行で出す。種類は allow.sh の KIND である。
+# Print the values to check as kind value lines. The kind is the KIND of allow.sh.
 VALUES_FILTER='
   (.sandbox.network.allowedDomains // [] | .[] | "domain \(.)"),
   (.sandbox.filesystem.allowRead // [] | .[] | "read \(.)"),
@@ -133,7 +138,8 @@ VALUES_FILTER='
   (.sandbox.excludedCommands // [] | .[] | "exclude \(.)"),
   (.sandbox.network.allowMachLookup // [] | .[] | "machlookup \(.)")'
 
-# 追加する設定の件数。docs/sandbox-rules.md の 3.2 の「追加する設定」の列と同じ書き方にする。
+# The number of settings to add. Write it the same way as the Settings added column in 3.2 of Sandbox rules
+# (docs/sandbox-rules.md).
 SUMMARY_FILTER='
   def count($name; $values): if ($values | length) > 0 then "`\($name)` \($values | length)" else empty end;
   [ count("allowedDomains"; .sandbox.network.allowedDomains),
@@ -146,7 +152,7 @@ SUMMARY_FILTER='
     (if .sandbox.network.allowLocalBinding == true then "`allowLocalBinding` true" else empty end)
   ] | join(", ")'
 
-# 第 1 引数の名前を検査し、使えなければ理由を出して偽を返す。
+# Check the name in the first argument. If it cannot be used, print the reason and return false.
 check_name() {
     case "$1" in
         "" | *[!a-z0-9-]*)
@@ -163,7 +169,8 @@ check_name() {
     esac
 }
 
-# ~ で始まるパスを、ホームを基準に展開し、シンボリックリンクを解決して小文字にする。できなければ偽を返す。
+# Expand a path that starts with ~ relative to the home directory, resolve symlinks, and make it lowercase. Return
+# false if that is not possible.
 comparable_path() {
     case "$1" in
         "~") _expanded=$HOME_DIR ;;
@@ -174,8 +181,8 @@ comparable_path() {
     sa_lower "$_resolved"
 }
 
-# 第 1 引数の書き込みの場所が、外で動くプログラムを置き換えられる場所なら、理由を出して真を返す。比べられない
-# ときも真を返す。
+# If the write location in the first argument is a location where programs that run outside could be replaced, print
+# the reason and return true. Also return true when it cannot be compared.
 unsafe_write_reason() (
     target=$(comparable_path "$1") && [ -n "$target" ] || { printf 'the location cannot be checked'; exit 0; }
     tree_is_apart() {
@@ -205,7 +212,7 @@ unsafe_write_reason() (
     exit 1
 )
 
-# 1 つの値を判定し、「判定 理由」を出す。
+# Check one value, and print result reason.
 judge_value() {
     if [ "$BUNDLED" -eq 1 ]; then
         case "$1 $2" in
@@ -229,8 +236,8 @@ judge_value() {
     printf '%s %s' "$_result" "$_reason"
 }
 
-# 第 1 引数のファイルを、第 2 引数の名前のプロファイルとして検査し、結果を示す。RESULT に ok、confirm、refuse の
-# どれかを入れる。
+# Check the file in the first argument as a profile with the name in the second argument, and show the result. Set
+# RESULT to one of ok, confirm, or refuse.
 run_check() {
     RESULT=ok
     if ! reason=$(check_name "$2"); then
@@ -267,9 +274,10 @@ run_check() {
     sa_out result "$RESULT"
 }
 
-# --- 保存 -----------------------------------------------------------------------------------
+# --- Save -----------------------------------------------------------------------------------
 
-# 第 1 引数のファイルの SHA-256 を 16 進の 64 文字で出す。求められなければ偽を返す。
+# Print the SHA-256 of the file in the first argument as 64 hexadecimal characters. Return false if it cannot be
+# computed.
 sha256_of() {
     if command -v shasum >/dev/null 2>&1; then
         _sum=$(shasum -a 256 < "$1") || return 1
@@ -281,7 +289,8 @@ sha256_of() {
     printf '%s' "$_sum"
 }
 
-# 今の台帳のプロファイルに、第 1 引数の名前を加えた一覧を「,」で区切って出す。macos は install.sh が自動で加える。
+# Print the profiles in the current manifest with the name in the first argument added, separated by commas. install.sh
+# adds macos on its own.
 next_profiles() {
     _manifest="$HOME_DIR/.claude/agent-airlock.manifest.json"
     [ -f "$_manifest" ] || { printf '%s' "$1"; return; }
@@ -334,7 +343,8 @@ run_show() {
     cat "$PROFILES_DIR/$TARGET.json"
 }
 
-# 台帳にない値を、プロファイルの形で出す。$manifest は台帳（ないときは null）の配列である。
+# Print the values that are not in the manifest, in the form of a profile. $manifest is an array of the manifest (null
+# when there is none).
 CANDIDATES_FILTER='
   . as $settings
   | ($manifest[0].values // []) as $owned
@@ -379,9 +389,9 @@ run_candidates() {
     sa_out skipped "$(jq .skipped "$WORK_DIR/candidates") (kinds a profile cannot hold, such as MCP rules and added directories)"
 }
 
-# --- 引数 -----------------------------------------------------------------------------------
+# --- Arguments -----------------------------------------------------------------------------------
 
-# FILE の名前から .json を除いたものを出す。
+# Print the name of FILE without .json.
 profile_name() {
     _name=${1##*/}
     printf '%s' "${_name%.json}"
@@ -444,7 +454,7 @@ main() {
     check_usage
     command -v jq >/dev/null 2>&1 || sa_die "jq was not found" 2
     { [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; } || sa_die "HOME is empty or not a directory"
-    # パスを解決する処理は、相対パスを / からのパスとして読む。
+    # The code that resolves paths reads a relative path as a path from /.
     case $HOME_DIR in
         /*) ;;
         *) HOME_DIR="$(pwd)/$HOME_DIR" ;;

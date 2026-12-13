@@ -1,27 +1,29 @@
 #!/bin/sh
-# Claude Code のサンドボックスの構成を、ユーザー設定（~/.claude）に導入する。解除もできる。
+# Install the Claude Code sandbox configuration into the user settings (~/.claude). It can also uninstall it.
 #
-# 使い方:
+# Usage:
 #   sh install.sh [--profile NAME[,NAME...]] [--dry-run] [--adopt]
 #   sh install.sh --uninstall [--dry-run] [--adopt]
 #   sh install.sh --list-profiles
 #   sh install.sh --version
 #
-# オプション:
-#   --profile NAME   追加分を選ぶ。繰り返しても、「,」で区切ってもよい。同梱のもの（config/profiles）と、
-#                    自作のもの（~/.claude/agent-airlock/profiles。スキル airlock-profile で作る）を選べる
-#   --uninstall      このツールが加えた値だけを設定から除き、スキルとルールを消す
-#   --adopt          台帳のない以前の導入を取り込む。取り込む値は --dry-run で確かめる
-#   --dry-run        変更の内容を表示し、何も書き込まない
-#   --list-profiles  選べるプロファイルを表示する
-#   --version        このリポジトリの版と、導入済みの版を表示する
-#   --home PATH      導入先のホームディレクトリ。既定は $HOME
-#   --os NAME        OS の名前（Darwin、Linux など）。既定は uname -s の結果
+# Options:
+#   --profile NAME   Choose additions. It can be repeated, or the names can be separated by commas. You can choose
+#                    bundled profiles (config/profiles) and your own profiles (~/.claude/agent-airlock/profiles,
+#                    made with the airlock-profile skill)
+#   --uninstall      Remove from the settings only the values this tool added, and delete the skills and rules
+#   --adopt          Adopt an older install that has no manifest. Check the values to adopt with --dry-run
+#   --dry-run        Show the changes and write nothing
+#   --list-profiles  Show the profiles that can be chosen
+#   --version        Show the version of this repository and the installed version
+#   --home PATH      The home directory to install into. The default is $HOME
+#   --os NAME        The name of the OS (Darwin, Linux, and so on). The default is the result of uname -s
 #
-# このツールが加えた値は、台帳（~/.claude/agent-airlock.manifest.json）に記録する。
-# 導入し直すと、台帳にあり今回の構成にない値を除く。利用者が加えた値と、書き換えた値には触れない。
-# 値が食い違う項目があるとき、台帳を読めないときは、何も書き込まずに終了する。
-# 終了コード: 0 成功、1 導入できない状態、2 使い方の誤りか、必要な道具がない
+# The values this tool added are recorded in the manifest (~/.claude/agent-airlock.manifest.json).
+# When you install again, the values that are in the manifest but not in the new configuration are removed. Values
+# the user added and values the user changed are not touched.
+# If some entries have conflicting values, or the manifest cannot be read, it exits without writing anything.
+# Exit codes: 0 success, 1 a state that cannot be installed, 2 wrong usage or a required tool is missing
 set -u
 
 ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
@@ -33,7 +35,8 @@ LEGACY_FILE="$ROOT_DIR/config/legacy.json"
 VERSION_FILE="$ROOT_DIR/VERSION"
 OWNERSHIP_DEFS=$(cat "$ROOT_DIR/lib/ownership.jq") || { printf '%s\n' "error: cannot read lib/ownership.jq" >&2; exit 2; }
 
-# 現在の設定に標準の設定を重ねる。既存の値と順序を保ち、配列には足りない要素だけを追加する。
+# Lay the base settings over the current settings. Keep the existing values and their order, and add to arrays only
+# the elements that are missing.
 MERGE_DEFS='
   def union($a; $b): $a + ($b | map(select(. as $item | any($a[]; . == $item) | not)));
   def deep($a; $b):
@@ -60,8 +63,9 @@ usage_error() {
     sa_die "$1" 2
 }
 
-# このリポジトリの版を出す。版のタグ（v と VERSION）が今のコミットになければ、開発中のものとしてコミットを付ける。
-# GIT_DIR などの環境変数が別のリポジトリを指していても読まないよう、サブシェルの中で外す。
+# Print the version of this repository. If the version tag (v and VERSION) is not on the current commit, add the
+# commit to mark it as a development version. Unset GIT_DIR and other environment variables inside a subshell, so that
+# another repository is not read even if they point to it.
 source_version() (
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
     number=$(cat "$VERSION_FILE" 2>/dev/null) && [ -n "$number" ] || sa_die "cannot read VERSION" 2
@@ -84,8 +88,9 @@ source_version() (
     fi
 )
 
-# 台帳に記録された、導入済みの版を出す。サンドボックスの中などで台帳を見られないときは、[ -e ] がないときと同じ
-# 結果になるため、ls のエラーの文で見分け、ないと確かめられたときだけ「なし」にする。
+# Print the installed version recorded in the manifest. When the manifest cannot be seen, such as inside the sandbox,
+# [ -e ] gives the same result as when it does not exist. So tell them apart by the error message of ls, and print
+# none only when it is confirmed that the manifest does not exist.
 installed_version() {
     _manifest="$HOME_DIR/.claude/agent-airlock.manifest.json"
     if [ ! -e "$_manifest" ]; then
@@ -111,7 +116,8 @@ list_profiles() {
     done
 }
 
-# 名前からプロファイルのファイルのパスを出す。同梱と自作の両方にある名前と、どちらにもない名前では止める。
+# Print the path of the profile file for a name. Stop on a name that is both bundled and your own, and on a name that
+# is in neither.
 profile_path() {
     if [ -f "$PROFILES_DIR/$1.json" ]; then
         [ ! -e "$USER_PROFILES_DIR/$1.json" ] || usage_error "both a bundled profile and your own are named $1 (rename $USER_PROFILES_DIR/$1.json)"
@@ -123,7 +129,8 @@ profile_path() {
     fi
 }
 
-# 選んだプロファイルがあることを確かめ、自作のものは、重ねる前に中身を検査する。
+# Check that the chosen profiles exist, and check the contents of your own profiles before they are laid over the
+# settings.
 check_profiles() {
     for name in $PROFILES; do
         path=$(profile_path "$name") || exit 2
@@ -137,7 +144,7 @@ check_profiles() {
 }
 
 add_profiles() {
-    # 「,」で区切られた名前を検査して PROFILES に追加する。
+    # Check the names separated by commas and add them to PROFILES.
     remaining=$1,
     while [ -n "$remaining" ]; do
         name=${remaining%%,*}
@@ -149,7 +156,7 @@ add_profiles() {
     done
 }
 
-# 同じ名前は 1 回だけ使う。
+# Use the same name only once.
 add_profile() {
     case " $PROFILES " in
         *" $1 "*) ;;
@@ -187,7 +194,7 @@ require_jq() {
     sa_die "jq was not found. It comes with macOS 15 and later. On older macOS run brew install jq; on Linux run apt install jq or similar" 2
 }
 
-# 標準と、選んだプロファイルを 1 つの JSON にする。
+# Combine the base settings and the chosen profiles into one JSON.
 build_desired() {
     if [ "$OS_NAME" = Darwin ]; then
         add_profile macos
@@ -219,7 +226,7 @@ has_marker() {
         || [ -f "$PROFILE_DESTINATION/$MANAGED_MARKER" ] || [ -f "$RULE_DESTINATION/$MANAGED_MARKER" ]
 }
 
-# 台帳を読む。台帳がなく、以前の版の導入が見つかったときは、--adopt があるときだけ取り込む。
+# Read the manifest. If there is no manifest and an install of an older version is found, adopt it only with --adopt.
 read_manifest() {
     MANIFEST_EXISTED=no
     if [ -e "$MANIFEST" ] || [ -L "$MANIFEST" ]; then
@@ -234,7 +241,7 @@ read_manifest() {
         if [ "$ADOPT" -ne 1 ]; then
             sa_die "an earlier install was found without a manifest, so this tool cannot tell which values it added. Nothing was changed. Check the values with sh install.sh --adopt --dry-run, then run with --adopt"
         fi
-        # 取り込みの候補は、選んだプロファイルによらず、このツールが加えうるすべての値とする。
+        # The candidates to adopt are all the values this tool can add, whatever profiles were chosen.
         jq -s . "$ROOT_DIR/config/base.json" "$PROFILES_DIR"/*.json "$LEGACY_FILE" > "$WORK_DIR/sources" \
             || sa_die "cannot read the values to adopt"
         jq -n --slurpfile current "$CURRENT" --slurpfile sources "$WORK_DIR/sources" \
@@ -248,7 +255,7 @@ read_manifest() {
     printf '%s\n' '{"v":1,"profiles":[],"values":[],"containers":[]}' > "$OLD_MANIFEST"
 }
 
-# 台帳にあり、今回の構成にない値を除く。
+# Remove the values that are in the manifest but not in the new configuration.
 prune_settings() {
     jq -n --slurpfile current "$CURRENT" --slurpfile desired "$DESIRED" --slurpfile manifest "$OLD_MANIFEST" \
         "$OWNERSHIP_DEFS"' prune($current[0]; $desired[0]; $manifest[0].values; $manifest[0].containers)' > "$PRUNED"
@@ -265,7 +272,7 @@ stop_on_conflicts() {
     exit 1
 }
 
-# 導入先がこのツールの置いたものでなければ止める。
+# Stop if the install target was not placed by this tool.
 check_destination() {
     [ -e "$1" ] || [ -L "$1" ] || return 0
     if [ -L "$1" ] || [ ! -f "$1/$MANAGED_MARKER" ]; then
@@ -288,9 +295,9 @@ build_manifest() {
         > "$NEW_MANIFEST"
 }
 
-# --- 表示 -------------------------------------------------------------------------------------
+# --- Output -------------------------------------------------------------------------------------
 
-# 第 1 引数の見出しを出す。--dry-run のときは、書き込まないことを添える。
+# Print the heading in the first argument. With --dry-run, add that nothing is written.
 print_title() {
     if [ "$DRY_RUN" -eq 1 ]; then
         printf '%s (dry run: nothing will be written)\n' "$1"
@@ -299,7 +306,7 @@ print_title() {
     fi
 }
 
-# 第 1 引数の見出しと、第 2 引数の場所を出す。
+# Print the heading in the first argument and the location in the second argument.
 print_section() {
     printf '\n%s  %s\n' "$1" "$2"
 }
@@ -318,7 +325,7 @@ print_profiles() {
     fi
 }
 
-# 取り込む値（--adopt）を示す。--dry-run ではすべてを、実行したときは件数だけを出す。
+# Show the values to adopt (--adopt). With --dry-run, print all of them. In a real run, print only the count.
 print_adopted() {
     [ -s "$WORK_DIR/adopted" ] || return 0
     print_section "Adopted" "existing values this tool will manage from now on"
@@ -329,8 +336,8 @@ print_adopted() {
     fi
 }
 
-# 変更の前の設定（CURRENT）と、第 1 引数の変更の後の設定を項目ごとに比べて示す。--dry-run では変わる値をすべて、
-# 実行したときは件数だけを出す。
+# Compare the settings before the change (CURRENT) with the settings after the change in the first argument, entry by
+# entry, and show the result. With --dry-run, print all the values that change. In a real run, print only the count.
 print_changes() {
     print_section "Settings" "$SETTINGS"
     jq -r -n --slurpfile before "$CURRENT" --slurpfile after "$1" --argjson full "$DRY_RUN" "$OWNERSHIP_DEFS"'
@@ -353,8 +360,9 @@ print_changes() {
         end'
 }
 
-# MCP のフック（mcp-allow-hook.sh）は、ユーザー設定か管理設定の permissions.allow にないツールを止める。
-# 導入すると、今使っている MCP のツールも allow に挙げるまで止まるため、導入のたびに知らせる。
+# The MCP hook (mcp-allow-hook.sh) blocks tools that are not in permissions.allow of the user settings or the managed
+# settings. After installation, even the MCP tools in use now are blocked until they are listed in allow, so tell the
+# user on every install.
 notice_mcp_hook() {
     printf 'Note: MCP tools stay blocked until you allow them. See docs/allowance-flow.md, section 7.\n'
 }
@@ -366,7 +374,8 @@ warn_ask_rules() {
     fi
 }
 
-# 設定を書き込む。台帳の書き込みに失敗したときに戻せるよう、書き込む前の状態を SETTINGS_RESTORE に残す。
+# Write the settings. Keep the state before the write in SETTINGS_RESTORE, so that it can be restored if writing the
+# manifest fails.
 write_settings() {
     mkdir -p "$HOME_DIR/.claude" || sa_die "cannot create $HOME_DIR/.claude"
     SETTINGS_RESTORE=""
@@ -394,7 +403,7 @@ restore_settings() {
     fi
 }
 
-# 台帳を書き込む。失敗したら、設定を書き込む前の状態に戻す。
+# Write the manifest. If it fails, restore the settings to the state before they were written.
 write_manifest() {
     if sa_write_atomic "$MANIFEST" "$1" && jq -e "$OWNERSHIP_DEFS"' valid_manifest' "$MANIFEST" >/dev/null 2>&1; then
         return 0
@@ -415,7 +424,7 @@ install_directory() {
     mv "$staging" "$destination" || sa_die "cannot install $destination"
 }
 
-# このツールが置いたフォルダを消して控える。--dry-run では、消さずに控えるだけにする。
+# Delete a folder that this tool placed, and note it. With --dry-run, only note it without deleting it.
 remove_directory() {
     [ -e "$1" ] || [ -L "$1" ] || return 0
     if [ -L "$1" ] || [ ! -f "$1/$MANAGED_MARKER" ]; then
@@ -456,8 +465,8 @@ run_install() {
         return 0
     fi
 
-    # スキルを置いてから設定を書く。設定のフックはスキルのスクリプトを呼ぶため、逆の順で配置が失敗すると、
-    # スクリプトのないフックが設定に残る。
+    # Place the skills before writing the settings. The hooks in the settings call the scripts of the skills, so if
+    # the order were reversed and placing the skills failed, hooks without scripts would remain in the settings.
     install_directory "$ROOT_DIR/skills/sandbox-allow" "$SKILL_DESTINATION"
     install_directory "$ROOT_DIR/skills/mcp-onboard" "$ONBOARD_DESTINATION"
     install_directory "$ROOT_DIR/skills/airlock-profile" "$PROFILE_DESTINATION"
@@ -474,8 +483,8 @@ run_install() {
     printf '\nDone. Restart Claude Code and check the Config tab of /sandbox.\n'
 }
 
-# 導入の結果（--dry-run では予定）を示す。書き込みが途中で失敗したときに済んだように見せないため、実行したときは
-# 書き込みの後に呼ぶ。
+# Show the result of the install (the plan with --dry-run). In a real run, call it after the writes, so that it does
+# not look finished when a write failed partway.
 show_install() {
     print_adopted
     print_changes "$MERGED"
@@ -523,19 +532,19 @@ run_uninstall() {
     printf '\nDone. Restart Claude Code.\n'
 }
 
-# 消した（--dry-run では消す）場所を、~/.claude からのパスで控える。
+# Note a location that was deleted (that will be deleted with --dry-run) as a path from ~/.claude.
 delete_note() {
     printf '  - %s\n' "${1#"$HOME_DIR/.claude/"}" >> "$WORK_DIR/deleted"
 }
 
-# 解除の結果（--dry-run では予定）を示す。実行したときは、書き込みの後に呼ぶ。
+# Show the result of the uninstall (the plan with --dry-run). In a real run, call it after the writes.
 show_uninstall() {
     print_adopted
     print_changes "$CLEAN"
     [ -z "$BACKUP" ] || printf '  Backup: %s\n' "$BACKUP"
     print_section "Files" "$HOME_DIR/.claude"
     if [ -s "$WORK_DIR/deleted" ]; then cat "$WORK_DIR/deleted"; else printf '  No changes\n'; fi
-    # 自作のプロファイルは利用者が作ったものなので、消さずに場所を知らせる。
+    # Your own profiles were made by the user, so do not delete them. Tell the user where they are.
     [ ! -d "$USER_PROFILES_DIR" ] || printf '\nKept your own profiles: %s\n' "$USER_PROFILES_DIR"
 }
 
@@ -550,7 +559,7 @@ main() {
     SHOW_VERSION=0
     BACKUP=""
     parse_options "$@"
-    # パスを解決する処理は、相対パスを / からのパスとして読む。
+    # The code that resolves paths reads a relative path as a path from /.
     case $HOME_DIR in
         "" | /*) ;;
         *) HOME_DIR="$(pwd)/$HOME_DIR" ;;
@@ -567,7 +576,7 @@ main() {
         exit 0
     fi
     require_jq
-    # HOME が空だと、導入先が /.claude になる。
+    # If HOME is empty, the install target becomes /.claude.
     { [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; } || sa_die "HOME is empty or not a directory"
 
     OS_NAME=${OS_NAME:-$(uname -s)}

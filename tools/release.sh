@@ -1,14 +1,15 @@
 #!/bin/sh
-# 版の番号（VERSION）と変更の記録（CHANGELOG.md）を扱う。手順は docs/release.md に定める。
+# Handle the version number (VERSION) and the changelog (CHANGELOG.md). The steps are defined in docs/release.md.
 #
-# 使い方:
-#   sh tools/release.sh prepare X.Y.Z     VERSION を X.Y.Z にし、英語版と日本語版の CHANGELOG の、リリースしていない
-#                                         変更の中身を X.Y.Z の版にする
-#   sh tools/release.sh notes X.Y.Z       CHANGELOG から、X.Y.Z の版の中身を出す
-#   sh tools/release.sh check-tag vX.Y.Z  タグが VERSION と一致し、CHANGELOG にその版の中身があることを確かめる
+# Usage:
+#   sh tools/release.sh prepare X.Y.Z     Set VERSION to X.Y.Z, and turn the unreleased changes in the English and
+#                                         Japanese CHANGELOG into version X.Y.Z
+#   sh tools/release.sh notes X.Y.Z       Print the entry for version X.Y.Z from CHANGELOG
+#   sh tools/release.sh check-tag vX.Y.Z  Check that the tag matches VERSION and that CHANGELOG has an entry for that
+#                                         version
 #
-# コミット、タグ付け、push は行わない。
-# 終了コード: 0 成功、1 確かめた結果が合わない・書き込めない、2 使い方の誤り
+# It does not commit, tag, or push.
+# Exit codes: 0 success, 1 a check did not match or a write failed, 2 wrong usage
 set -u
 
 ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P) || exit 2
@@ -28,12 +29,12 @@ usage_error() {
 Usage: sh tools/release.sh prepare X.Y.Z | notes X.Y.Z | check-tag vX.Y.Z" 2
 }
 
-# 第 1 引数が X.Y.Z（0 で始まる 2 桁以上の数を含まない）なら真を返す。
+# Return true if the first argument is X.Y.Z (with no number of 2 or more digits that starts with 0).
 is_version() {
     printf '%s\n' "$1" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 }
 
-# 第 1 引数の版が、第 2 引数の版より新しければ真を返す。
+# Return true if the version in the first argument is newer than the version in the second argument.
 is_newer() {
     awk -v a="$1" -v b="$2" 'BEGIN {
         split(a, x, "."); split(b, y, ".")
@@ -42,8 +43,8 @@ is_newer() {
     }'
 }
 
-# CHANGELOG の、第 1 引数の見出し（リリースしていない変更か、版の番号）の中身を出す。前後の空の行は除く。第 2 引数は
-# ファイルで、なければ英語版を使う。
+# Print the contents under the CHANGELOG heading in the first argument (the unreleased changes or a version number),
+# without empty lines before and after. The second argument is the file. Without it, the English version is used.
 section() {
     _body=$(awk -v title="$1" '
         /^## / { on = ($0 == "## " title || index($0, "## " title " - ") == 1); next }
@@ -52,7 +53,8 @@ section() {
     printf '%s\n' "$_body"
 }
 
-# 第 1 引数の CHANGELOG の、第 2 引数の見出しの下に、第 3 引数の版の見出しを足したものを出す。
+# Print the CHANGELOG in the first argument with the version heading in the third argument added under the heading
+# in the second argument.
 with_release() {
     awk -v title="## $2" -v release="## $3" '
         { print }
@@ -67,7 +69,8 @@ prepare() {
     day=$(date +%F) || die "cannot get the date"
     updated=$(with_release "$CHANGELOG_FILE" "$UNRELEASED" "$1 - $day") || die "cannot read CHANGELOG"
     japanese=$(with_release "$JAPANESE_FILE" "$JAPANESE_UNRELEASED" "$1 - $day") || die "cannot read docs/ja/CHANGELOG.md"
-    # 一部だけが新しい版にならないよう、すべてを一時ファイルに書けてから置き換える。
+    # Replace the files only after all of them are written to temporary files, so that the new version is never
+    # applied to only some of them.
     if ! printf '%s\n' "$updated" 2>/dev/null > "$CHANGELOG_FILE.new" \
         || ! printf '%s\n' "$japanese" 2>/dev/null > "$JAPANESE_FILE.new" \
         || ! printf '%s\n' "$1" 2>/dev/null > "$VERSION_FILE.new"; then
