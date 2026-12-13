@@ -4,6 +4,8 @@ This file records the changes that matter to users, by version. For how to write
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-13
+
 ### Added
 
 - The `airlock-profile` skill, which creates and edits profiles, and the `profile.sh` script, which checks and saves them
