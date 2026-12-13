@@ -23,7 +23,7 @@ Check these in order. If any of them fails, fix it before opening the PR.
 | 3 | Nothing that must not be public is in the diff or the commit messages: credentials, tokens, names of people or organizations, paths under your own home directory, URLs of sessions | Read `git log -p origin/develop..HEAD` |
 | 4 | All the tests pass with both shells | `sh tests/run.sh` and `TEST_SHELL=/bin/dash /bin/dash tests/run.sh` |
 | 5 | A change that matters to users is in both changelogs, under the unreleased changes | `CHANGELOG.md` and `docs/ja/CHANGELOG.md` |
-| 6 | A change to a document is in both the English and the Japanese version | `sh tests/run.sh tests/test_translations.sh` |
+| 6 | A change to a document, a skill, or the rules is in both the English and the Japanese version | `sh tests/run.sh tests/test_translations.sh` |
 | 7 | A change to an allowance, a deny rule, a hook, or `allow.sh` follows the principles, and someone other than the author has reviewed it | Section 2 of [Sandbox rules](sandbox-rules.md) and section 2 of [Architecture](architecture.md) |
 
 For 7, a separate agent that has not seen how the change was made can be the reviewer. Look especially at whether the change allows something that was denied before, and whether a failure partway falls on the side of allowing.

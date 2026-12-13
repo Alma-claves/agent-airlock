@@ -248,16 +248,16 @@ assert_eq "衝突（airlock-profile）: 既存のファイルを変更しない"
 # スキルの文書。
 PROFILE_SKILL=$(cat skills/airlock-profile/SKILL.md 2>/dev/null)
 assert_eq "SKILL.md（airlock-profile）: name" "name: airlock-profile" "$(sed -n '2p' skills/airlock-profile/SKILL.md 2>/dev/null)"
-for stage in "段階 1: 対象を決める" "段階 2: 材料を集める" "段階 3: 案を作る" "段階 4: 検査する" "段階 5: 保存と導入（利用者）" "段階 6: 確かめる"; do
+for stage in "Stage 1: Decide the target" "Stage 2: Gather material" "Stage 3: Write a draft" "Stage 4: Check the draft" "Stage 5: Save and install (the user)" "Stage 6: Verify"; do
     assert_contains "SKILL.md（airlock-profile）: $stage がある" "$PROFILE_SKILL" "## $stage"
 done
 for command in "check /" "save /" "show " "candidates"; do
     assert_contains "SKILL.md（airlock-profile）: $command の呼び方を示す" "$PROFILE_SKILL" "sh ~/.claude/skills/airlock-profile/scripts/profile.sh $command"
 done
-assert_contains "SKILL.md（airlock-profile）: Claude は expect の値を示さない" "$PROFILE_SKILL" "Claude は \`expect:\` の値を示さない"
+assert_contains "SKILL.md（airlock-profile）: Claude は expect の値を示さない" "$PROFILE_SKILL" "Claude does not show the value of \`expect:\`"
 for file in config/profiles/*.json; do
     name=$(basename "$file" .json)
-    assert_contains "SKILL.md（airlock-profile）: 使えない名前に $name を挙げる" "$(printf '%s\n' "$PROFILE_SKILL" | grep '同梱の名前')" "\`$name\`"
+    assert_contains "SKILL.md（airlock-profile）: 使えない名前に $name を挙げる" "$(printf '%s\n' "$PROFILE_SKILL" | grep 'cannot use a bundled name')" "\`$name\`"
 done
 
 rm -rf "$PROFILE_WORK"

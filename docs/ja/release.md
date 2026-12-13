@@ -20,7 +20,7 @@
 1. `develop` から `<type>/<slug>` のブランチを作る
 2. 利用者に関係する変更は、同じ PR で `CHANGELOG.md` の「未リリース」に 1 行で書く。見出しは、英語版では `### Added`、`### Changed`、`### Fixed`、日本語版では `### 追加`、`### 変更`、`### 修正` を使う。利用者が更新のときに行う作業があれば、その行に書く
 3. [変更の送り方](CONTRIBUTING.md)に従って、`develop` に PR を出す。CI（`test`）が macOS と Linux で全テストを実行する
-4. 文書を変えるときは、同じ PR で日本語版（`README.ja.md` か `docs/ja/`）にも同じ変更を入れる。見出し、表、コマンド、コードの語が違うと、`tests/test_translations.sh` が失敗する
+4. 文書、スキル、ルールを変えるときは、同じ PR で日本語版（`README.ja.md` か `docs/ja/`）にも同じ変更を入れる。見出し、表、コマンド、コードの語が違うと、`tests/test_translations.sh` が失敗する
 
 ## 3. 版の番号
 

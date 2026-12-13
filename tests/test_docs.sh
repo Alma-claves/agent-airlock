@@ -75,8 +75,17 @@ check_rules_doc docs/ja/sandbox-rules.md "、"
 assert_empty "README と許可フローに、add mcpserver と --yes が同じ行にある例がない" \
     "$(grep -n 'add mcpserver.*--yes\|--yes.*add mcpserver' README.md README.ja.md docs/allowance-flow.md docs/ja/allowance-flow.md)"
 
+# スキルの description は、YAML の引用符のない値として読め、長さの上限（1024 文字）に収まる。
+for skill in skills/*/SKILL.md; do
+    description=$(sed -n 's/^description: //p' "$skill")
+    if [ -n "$description" ]; then pass; else fail "$skill: description がある"; fi
+    assert_empty "$skill: description が「: 」と「 #」を含まない" "$(printf '%s\n' "$description" | grep -E ': | #')"
+    length=$(printf '%s' "$description" | jq -Rs length)
+    if [ "$length" -le 1024 ]; then pass; else fail "$skill: description が 1024 文字以内である: $length"; fi
+done
+
 # 文書の中の相対リンクの先が存在する。日本語版は、日本語版どうしでリンクする。
-for doc in README.md README.ja.md CHANGELOG.md docs/*.md docs/ja/*.md rules/*.md; do
+for doc in README.md README.ja.md CHANGELOG.md docs/*.md docs/ja/*.md docs/ja/skills/*.md docs/ja/rules/*.md rules/*.md skills/*/SKILL.md; do
     doc_dir=$(dirname "$doc")
     links=$(grep -oE '\]\([^)#]+' "$doc" | sed 's/^](//' | grep -vE '^[a-z]+:' || true)
     while IFS= read -r link; do

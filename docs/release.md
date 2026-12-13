@@ -18,7 +18,7 @@ Because the default branch is `main`, the base of a new PR starts as `main`. For
 1. Create a `<type>/<slug>` branch from `develop`
 2. If a change matters to users, add one line for it under "Unreleased" in `CHANGELOG.md` in the same PR. Use the headings `### Added`, `### Changed`, and `### Fixed`. If users have to do something when they update, write it in that line
 3. Open a PR to `develop`, following [Contributing](CONTRIBUTING.md). CI (`test`) runs all the tests on macOS and Linux
-4. When you change a document, make the same change in its Japanese version (`README.ja.md` or `docs/ja/`) in the same PR. `tests/test_translations.sh` fails when the headings, tables, commands, or code words differ
+4. When you change a document, a skill, or the rules, make the same change in its Japanese version (`README.ja.md` or `docs/ja/`) in the same PR. `tests/test_translations.sh` fails when the headings, tables, commands, or code words differ
 
 ## 3. Version numbers
 

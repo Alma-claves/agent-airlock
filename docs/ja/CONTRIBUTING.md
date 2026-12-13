@@ -25,7 +25,7 @@
 | 3 | 差分とコミットのメッセージに、公開してはいけないものがない。認証情報、トークン、個人や組織の名前、自分のホームの下のパス、セッションの URL など | `git log -p origin/develop..HEAD` を読む |
 | 4 | 全テストが、両方のシェルで通る | `sh tests/run.sh` と `TEST_SHELL=/bin/dash /bin/dash tests/run.sh` |
 | 5 | 利用者に関係する変更が、両方の CHANGELOG の、リリースしていない変更の下にある | `CHANGELOG.md` と `docs/ja/CHANGELOG.md` |
-| 6 | 文書の変更が、英語版と日本語版の両方に入っている | `sh tests/run.sh tests/test_translations.sh` |
+| 6 | 文書、スキル、ルールの変更が、英語版と日本語版の両方に入っている | `sh tests/run.sh tests/test_translations.sh` |
 | 7 | 許可、拒否の規則、フック、`allow.sh` の変更が原則に沿い、作った人のほかの誰かがレビューしている | [サンドボックスのルール](sandbox-rules.md)の 2 章と、[アーキテクチャ](architecture.md)の 2 章 |
 
 7 のレビューは、変更の経緯を見ていない別のエージェントでもよい。以前は拒否していたものを許可していないか、途中で失敗したときに許可する側に倒れないかを、特に見る。
