@@ -40,7 +40,7 @@ sh install.sh --profile node             # 導入する
 
 プロファイルは、言語やツールごとに必要な追加の設定をまとめたものです。パッケージの取得先、キャッシュの置き場所、サンドボックスの外で動かすコマンドなどが含まれます。どの環境でも使う標準の設定に、選んだプロファイルの設定を重ねて導入します。
 
-`--profile node,jvm` のように「,」で区切って複数を指定できます。macOS では `macos` を自動で加えます。
+`--profile node,jvm` のように「,」で区切って複数を指定できます。macOS では `macos` を自動で加えます。選んだプロファイルは記録され、更新のときの `sh install.sh` はそれを残します。あとから足すときは `--profile go`、使うのをやめるときは `--remove-profile jvm`、すべてやめるときは `--remove-all-profiles` を付けます。
 
 | プロファイル | 用途 | 注意 |
 |---|---|---|
@@ -111,8 +111,8 @@ sh "$A" add mcpdeny mcp__example__create_item --reason "使い道"
 ```bash
 git pull
 sh install.sh --version                  # 手元の版と、導入済みの版を確かめる
-sh install.sh --dry-run --profile node   # 変更の内容を確かめる
-sh install.sh --profile node             # 更新する
+sh install.sh --dry-run                  # 変更の内容を確かめる
+sh install.sh                            # 更新する（使っているプロファイルは残る）
 
 sh install.sh --uninstall --dry-run      # 解除する内容を確かめる
 sh install.sh --uninstall                # 解除する

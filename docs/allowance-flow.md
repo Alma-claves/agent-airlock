@@ -365,11 +365,11 @@ sh "$P" save rust.json                           # Check the diff and the checks
 sh "$P" save rust.json --apply --expect CHECKSUM # Save
 ```
 
-Saving alone does not change the settings. In this repository, run `sh install.sh --dry-run --profile <list every profile you use>` to check the diff, then remove `--dry-run` to install. The values of profiles you do not list are removed from the settings.
+Saving alone does not change the settings. In this repository, run the commands on the `next:` line: `sh install.sh --dry-run --profile <name>` for a new profile, or `sh install.sh --dry-run` for a profile already in use, to check the diff, then remove `--dry-run` to install. The other profiles in use are kept.
 
 When you put allowances you added one by one into a profile, those values remain your own, because values that were in the settings before installation are not recorded in the manifest. They do not go away when you remove the profile or uninstall, so delete them from the settings file by hand when you no longer need them.
 
-To stop using a profile, install again without it in `--profile`, and delete the file if it is your own. Uninstalling (`--uninstall`) keeps the files of your own profiles.
+To stop using a profile, run `sh install.sh --remove-profile <name>`, and delete the file if it is your own. Uninstalling (`--uninstall`) keeps the files of your own profiles.
 
 ### 8.4 Steps for a bundled profile
 

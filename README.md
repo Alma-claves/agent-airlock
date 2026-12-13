@@ -40,7 +40,7 @@ After installing, restart Claude Code and check the settings in the Config tab o
 
 A profile is a set of extra settings for one language or tool, such as where packages are downloaded from, where caches are kept, and which commands run outside the sandbox. The profiles you choose are added on top of the base settings, which are used in every environment.
 
-Separate profiles with a comma to choose more than one, as in `--profile node,jvm`. On macOS, `macos` is added automatically.
+Separate profiles with a comma to choose more than one, as in `--profile node,jvm`. On macOS, `macos` is added automatically. The profiles you choose are recorded, and `sh install.sh` keeps them when you update. Add one later with `--profile go`, stop using one with `--remove-profile jvm`, and stop using all with `--remove-all-profiles`.
 
 | Profile | For | Notes |
 |---|---|---|
@@ -111,8 +111,8 @@ You do not need to allow or deny tools you do not use. To add a new MCP server, 
 ```bash
 git pull
 sh install.sh --version                  # See the version you have here and the one installed
-sh install.sh --dry-run --profile node   # Check what will change
-sh install.sh --profile node             # Update
+sh install.sh --dry-run                  # Check what will change
+sh install.sh                            # Update (the profiles in use are kept)
 
 sh install.sh --uninstall --dry-run      # Check what will be removed
 sh install.sh --uninstall                # Uninstall
