@@ -1,33 +1,39 @@
 #!/bin/sh
-# 自動承認のモードで Bash の承認の問いが出る直前に、問いの代わりに許可か拒否を返す PermissionRequest フック。
+# A PermissionRequest hook. Just before Bash shows an approval prompt in auto mode, it returns allow or deny in place
+# of the prompt.
 #
-# 操作は「承認なしで実行できる」か「実行できない」のどちらかにする。フックには問いの理由が渡らないため、
-# 許可するのは「sh|bash|python3 ~/.claude/skills/<名前>/scripts/<ファイル> [引数...]」の形の単純なコマンドを
-# サンドボックスの中で実行するときだけであり、ほかはすべて拒否する。ほかのモードでは問いが通常の確認の
-# 手段なので、何も返さない。
+# An operation either runs without approval or cannot run. The hook does not receive the reason for the prompt, so it
+# allows only a simple command of the form sh|bash|python3 ~/.claude/skills/<name>/scripts/<file> [args...] that runs
+# inside the sandbox, and denies everything else. In other modes the prompt is the normal way to confirm, so the hook
+# returns nothing.
 #
-# 許可の条件と理由は、リポジトリの docs/architecture.md の 4.5 の表を正とする。条件は表にだけ書き、
-# ここには書き写さない。1 つでも確かめられなければ許可しない。
-# 読む設定は、ユーザー設定、プロジェクトの根（CLAUDE_PROJECT_DIR）と cwd の .claude/settings.json と
-# .claude/settings.local.json、管理設定（managed-settings.json と managed-settings.d/*.json）である。
-# 設定から読む値は、sandbox の enabled・failIfUnavailable・allowUnsandboxedCommands・excludedCommands・
-# filesystem.allowWrite・filesystem.denyWrite と、permissions の additionalDirectories・allow（Edit などの
-# ファイルを書き換えるツールの規則）・deny である。インタープリタを探す PATH も確かめる。
-# SANDBOX_ALLOW_EXTRA_MANAGED_DIR を指定すると、その下の管理設定も読む（テストのため）。読む設定を
-# 増やすだけで、許可の条件を緩めることはない。
-# Claude Code がディレクトリの追加を提案しているとき（入力の permission_suggestions）は、そのディレクトリを
-# allow.sh check dir で判定し、拒否の文に加える。判定は設定ファイルを読むだけで、書き込みも通信もしない。
-# jq がないときや入力が不正なときも何も返さず、Claude Code の通常の動作になる。自動承認のモードの Bash の問いだと
-# 分かった後に拒否の文を組み立てられなければ、決まった文の拒否を返す。常に終了コード 0 を返す。
+# The table in 4.5 of docs/architecture.md in the repository is the source of truth for the conditions to allow and
+# their reasons. The conditions are written only in that table and are not copied here. If any one of them cannot be
+# confirmed, the hook does not allow.
+# The settings it reads are the user settings, .claude/settings.json and .claude/settings.local.json in the project
+# root (CLAUDE_PROJECT_DIR) and in the cwd, and the managed settings (managed-settings.json and
+# managed-settings.d/*.json).
+# The values it reads from the settings are enabled, failIfUnavailable, allowUnsandboxedCommands, excludedCommands,
+# filesystem.allowWrite, and filesystem.denyWrite of sandbox, and additionalDirectories, allow (the rules of tools that
+# edit files, such as Edit), and deny of permissions. It also checks the PATH used to find the interpreter.
+# When SANDBOX_ALLOW_EXTRA_MANAGED_DIR is set, the hook also reads the managed settings under it (for tests). This only
+# adds settings to read. It never loosens the conditions to allow.
+# When Claude Code suggests adding a directory (permission_suggestions in the input), the hook checks that directory
+# with allow.sh check dir and adds the result to the denial message. The check only reads settings files. It does not
+# write anything or use the network.
+# When jq is missing or the input is invalid, the hook also returns nothing, and Claude Code behaves as usual. If the
+# hook cannot build the denial message after it knows that the input is a Bash prompt in auto mode, it returns a deny
+# with a fixed message. It always exits with code 0.
 
 command -v jq >/dev/null 2>&1 || exit 0
-# スクリプトの場所は、外の道具（dirname）を使わずに求める。道具が失敗すると、作業ディレクトリの lib.sh を
-# 読み込んでしまうためである。lib.sh を読む前なので共有できず、allow.sh、deny-prompt-hook.sh、detect-hook.sh、
-# mcp-allow-hook.sh と、スキル mcp-onboard の apply-list.sh に同じ処理がある。変えるときは 5 か所を変える。
-# 失敗したときの終わり方だけは、スクリプトの役割ごとに違う（allow.sh と apply-list.sh は exit 2、detect-hook.sh と
-# deny-prompt-hook.sh は exit 0、mcp-allow-hook.sh は deny_fallback）。
-# $0 に / がないのは、作業ディレクトリのスクリプトを名前だけで実行したときである。シェルが PATH から探した
-# ときも / がなくなるため、作業ディレクトリにそのスクリプトがなければ止める。
+# Find the location of the script without outside tools (dirname). If a tool failed, the lib.sh in the working
+# directory would be loaded. This runs before lib.sh is loaded, so it cannot be shared: allow.sh, deny-prompt-hook.sh,
+# detect-hook.sh, mcp-allow-hook.sh, and apply-list.sh of the mcp-onboard skill have the same code. When you change
+# it, change all 5 places.
+# Only the way to stop on a failure differs by the role of the script (exit 2 in allow.sh and apply-list.sh, exit 0
+# in detect-hook.sh and deny-prompt-hook.sh, deny_fallback in mcp-allow-hook.sh).
+# $0 has no / when a script in the working directory was run by its name alone. It also has no / when the shell
+# found it in PATH, so stop if the script is not in the working directory.
 case $0 in
     */*) SCRIPT_DIR=${0%/*} ;;
     *)
@@ -37,26 +43,27 @@ case $0 in
 esac
 SCRIPT_DIR=$(CDPATH='' cd -- "${SCRIPT_DIR:-/}" && pwd -P) && [ -n "$SCRIPT_DIR" ] || exit 0
 ALLOW_SCRIPT="$SCRIPT_DIR/allow.sh"
-# lib.sh は判定にだけ使う。ないときは判定を省き、案内だけを返す。
+# lib.sh is used only for the check. When it is missing, the hook skips the check and returns only the guidance.
 HAS_LIB=no
-# 読めない lib.sh を読み込むと、シェルが止まり、何も返さなくなる。読めるときだけ読み込む。
+# Loading an unreadable lib.sh stops the shell, and the hook returns nothing. Load it only when it is readable.
 if [ -f "$SCRIPT_DIR/lib.sh" ] && [ -r "$SCRIPT_DIR/lib.sh" ] && . "$SCRIPT_DIR/lib.sh"; then
     HAS_LIB=yes
 fi
-# lib.sh がないときも案内の文を組み立てられるよう、判定しなかった件数の文は空にする（判定もしないため）。
-# lib.sh の SA_JQ_MESSAGE_DEFS の skipped_note と同じ引数の形にする（tests/test_lib.sh が比べる）。
+# So that the guidance message can be built even without lib.sh, the note on the number of unchecked items is empty
+# (no check runs either). It takes the same arguments as skipped_note in SA_JQ_MESSAGE_DEFS of lib.sh (tests/test_lib.sh
+# compares them).
 [ -n "${SA_JQ_MESSAGE_DEFS:-}" ] || SA_JQ_MESSAGE_DEFS='def skipped_note($total; $done; $max; $noun): "";'
-# 許可してよい形のコマンドなら、インタープリタの名前とスクリプトのパス（~ を展開したもの）を出す。ほかの入力では
-# 何も出さない。
+# If the command has a form that may be allowed, print the interpreter name and the script path (with ~ expanded). For
+# other input, print nothing.
 SKILL_COMMAND_FILTER='
   select(.tool_input | type == "object")
-  # サンドボックスの外で動かす指定は、false と明示されているか、ないときだけ認める。
+  # Running outside the sandbox is accepted only when the setting is explicitly false or not given.
   | select((.tool_input | has("dangerouslyDisableSandbox") | not) or .tool_input.dangerouslyDisableSandbox == false)
   | .tool_input.command as $command
   | select(($command | type) == "string")
   | select($command | test("[;&|<>`$()\\\\*?\\[\\]{}\\n\\r]") | not)
-  # タブのほかの制御文字（NUL など）は、jq -r の出力をコマンド置換で受けると落ちることがあり、値を正確に
-  # 再現できないため認めない。
+  # Control characters other than tab (such as NUL) are not accepted. They can be dropped when the output of jq -r is
+  # read by command substitution, so the value cannot be reproduced exactly.
   | select($command | gsub("\t"; "") | test("[[:cntrl:]]") | not)
   | ($command | capture("^[ \\t]*(?<interpreter>sh|bash|python3)[ \\t]+(?<path>[^ \\t\\x27\\x22]+)(?:[ \\t].*)?$")) as $parts
   | ($parts.path | if startswith("~/") then $home + .[1:] else . end) as $path
@@ -64,70 +71,82 @@ SKILL_COMMAND_FILTER='
   | ($path | ltrimstr($home + "/.claude/skills/")) as $rest
   | select($rest | test("^[A-Za-z0-9_.+-]+/scripts/[A-Za-z0-9_.+/-]+$"))
   | select($rest | split("/") | all(. != "" and . != "." and . != ".."))
-  # 1 行目にインタープリタの名前、2 行目にスクリプトのパスを出す。どちらも改行を含まない。
+  # Print the interpreter name on line 1 and the script path on line 2. Neither contains a newline.
   | $parts.interpreter, $path'
 
-# 設定の値を、スクリプトを置いてはいけないディレクトリにする定義。SA_JQ_PATH_DEFS（lib.sh）の後、
-# SKILL_SETTINGS_FILTER の前に付ける（つなげ方は SKILL_SETTINGS_FILTER の前のコメントを参照）。
-# 値を正確に再現できない形は、すべてのスクリプトを含む「/」にして許可しない。
+# Definitions that turn setting values into directories where a script must not be. Put them after SA_JQ_PATH_DEFS
+# (lib.sh) and before SKILL_SETTINGS_FILTER (see the comment before SKILL_SETTINGS_FILTER for how to join them).
+# A form whose value cannot be reproduced exactly becomes /, which contains every script, so the hook does not allow.
 SKILL_SCOPE_DEFS='
-  # ファイルを書き換えるツールの名前。規則の検出（edits_files）とパターンの取り出し（edit_scope）は、
-  # この一覧だけから組み立てる。
+  # The names of tools that edit files. Rule detection (edits_files) and pattern extraction (edit_scope) are built
+  # from this list only.
   def edit_tools: ["Edit", "Write", "MultiEdit", "NotebookEdit"] | join("|");
-  # 設定の場所を基準にした相対パスの基準。ユーザー設定は ~/.claude、プロジェクトの設定はプロジェクトの根か
-  # 作業ディレクトリである。どの設定の値かを区別しないため、すべてで比べる。
+  # The bases for paths relative to the location of the settings. For the user settings it is ~/.claude. For project
+  # settings it is the project root or the working directory. The hook does not tell which settings a value came
+  # from, so it compares with all of them.
   def settings_bases: [$home + "/.claude", $project, $cwd];
-  # 値を正確に再現できない形の判定（unreproducible）は、SA_JQ_PATH_DEFS（lib.sh）の定義を使う。
-  # 「~」と「~/」で始まる値を {bases, rest} にする。「~名前」は null にする。ほかの値には other を使う。
+  # The check for forms whose value cannot be reproduced exactly (unreproducible) uses the definition in
+  # SA_JQ_PATH_DEFS (lib.sh).
+  # Turn a value that starts with ~ or ~/ into {bases, rest}. Turn ~name into null. Use other for any other value.
   def tilde_or(other):
     if . == "~" then {bases: [$home], rest: ""}
     elif startswith("~/") then {bases: [$home], rest: .[2:]}
     elif startswith("~") then null
     else other end;
-  # 「/」で始まる値を、絶対パスと extra の基準のそれぞれからのパスにする。基準の「」は絶対パスを表し、
-  # 「」 + 「/」 + 残りで、先頭の「/」が二重にならない。
+  # Turn a value that starts with / into paths from the absolute root and from each base in extra. The empty base
+  # stands for an absolute path. Joining the empty base, a /, and the rest does not give a double leading /.
   def slash_scope(extra): {bases: ([""] + extra), rest: .[1:]};
-  # パスを「/」で分け、ワイルドカード（* ? [ {）を含む最初の部分より前だけを残す。パターンに一致しうるパスは、
-  # すべてその下にある。ワイルドカードより後に「..」があると下に限られないため、null を返す。
+  # Split the path at each / and keep only the parts before the first part with a wildcard (* ? [ {). Every path that
+  # can match the pattern is under that. If .. comes after the wildcard, matches are not limited to below it, so
+  # return null.
   def glob_base:
     split("/") as $parts
     | ([range(0; $parts | length) | select($parts[.] | test("[*?\\[{]"))] | first // ($parts | length)) as $i
     | if any($parts[$i:][]; . == "..") then null else $parts[:$i] | join("/") end;
-  # {bases, rest}（基準の候補と、基準からのパターン）を、一致しうるパスをすべて含むディレクトリにする。
-  # null（一致を確かめられない形）は「/」にする。
+  # Turn {bases, rest} (the candidate bases and the pattern from them) into directories that contain every path that
+  # can match. Turn null (a form whose match cannot be confirmed) into /.
   def scope_dirs:
     if . == null then "/"
     else (.rest | glob_base) as $base
       | if $base == null then "/" else .bases[] + "/" + $base end
     end;
-  # 作業ディレクトリを基準にした相対パスの基準。cd のあとの cwd と、セッションを始めたプロジェクトの根の両方で比べる。
+  # The bases for paths relative to the working directory. Compare with both the cwd after cd and the project root
+  # where the session started.
   def cwd_bases: [$cwd, $project];
-  # 「~」「~/」「/」で始まる値と相対パスを {bases, rest} にする。「/」は絶対パスと設定の場所の両方で読み、
-  # 相対パスは relative_bases を基準にする。allowWrite と Edit などの規則で、違うのは相対パスの基準だけである。
+  # Turn values that start with ~, ~/, or / and relative paths into {bases, rest}. A value with a leading / is read
+  # both as an absolute path and from the location of the settings. A relative path uses relative_bases as its base.
+  # allowWrite and rules such as Edit differ only in the base for relative paths.
   def scoped(relative_bases):
     tilde_or(if startswith("/") then slash_scope(settings_bases) else {bases: relative_bases, rest: ltrimstr("./")} end);
-  # permissions.additionalDirectories の値。ワイルドカードとしては読まない。「~」と「~/」はホームを基準にするが、
-  # 展開されずに相対パスとして読まれる場合にも備え、作業ディレクトリとプロジェクトの根を基準にしても比べる。
-  # scoped は使わない。scoped は「/」を設定の場所の基準でも読み、相対パスの先頭の「./」を取り除くが、
-  # additionalDirectories の「/」は絶対パスだけで読み、「./」を取り除かずに基準につなぐ（. は SA_JQ_PATH_DEFS の normalize が解決する）。
+  # Values of permissions.additionalDirectories. They are not read as wildcards. ~ and ~/ use the home as the base,
+  # but in case they are read as relative paths without expansion, also compare with the working directory and the
+  # project root as bases.
+  # Do not use scoped. scoped also reads a leading / from the location of the settings and removes a leading ./ from
+  # relative paths, but in additionalDirectories a leading / is read only as an absolute path, and ./ is joined to the
+  # base without removal (normalize of SA_JQ_PATH_DEFS resolves the .).
   def additional_dir_scope:
     if unreproducible then "/"
     else (tilde_or(if startswith("/") then slash_scope([]) else {bases: cwd_bases, rest: .} end),
           (select(. == "~" or startswith("~/")) | {bases: cwd_bases, rest: .}))
       | if . == null then "/" else .bases[] + "/" + .rest end
     end;
-  # sandbox.filesystem.allowWrite の値。公式の文書では、「/」と「//」は絶対パス、「~/」はホーム、それ以外は
-  # 設定の場所が基準である。「/」も確かめられないため、設定の場所を基準にした読み方でも比べる。
+  # Values of sandbox.filesystem.allowWrite. In the official documentation, / and // are absolute paths, ~/ is the
+  # home, and anything else is based on the location of the settings. The / case cannot be confirmed either, so also
+  # compare with the reading based on the location of the settings.
   def write_scope:
     if unreproducible then null else scoped(settings_bases) end
     | scope_dirs;
-  # permissions.allow の、ファイルを書き換えるツールの規則。パターンは gitignore の書き方で、公式の文書では
-  # 「//」は絶対パス、「~/」はホーム、「/」は設定の場所、それ以外は現在のディレクトリが基準である。
-  # 「/」は絶対パスのつもりで書かれうるため、絶対パスとしても比べる。次の形は一致を確かめられないため null にする:
-  # パターンのない規則、空のパターン、* だけのパターン、否定（!）、展開されうる文字か前後の空白を含むパターン
-  # （unreproducible）、ツールの名前の後に「(」がすぐ続かない規則や先頭に空白がある規則などの形の崩れた規則。
-  # Claude Code が規則の前後の空白を削るか、ツールの名前の大文字と小文字を区別するかを確かめていないため、
-  # 規則の検出は、先頭の空白を許し、大文字と小文字を区別しない。検出した規則は、取り出せなければ「/」になる。
+  # Rules in permissions.allow for tools that edit files. Patterns use the gitignore syntax. In the official
+  # documentation, // is an absolute path, ~/ is the home, / is the location of the settings, and anything else is
+  # based on the current directory.
+  # A leading / may be written to mean an absolute path, so also compare it as one. These forms become null, because
+  # their match cannot be confirmed:
+  # a rule without a pattern, an empty pattern, a pattern of only *, a negation (!), a pattern with characters that
+  # can be expanded or with leading or trailing spaces (unreproducible), and malformed rules, such as a rule where (
+  # does not follow the tool name directly or a rule that starts with a space.
+  # It is not confirmed whether Claude Code trims spaces around a rule or whether it tells upper case from lower case
+  # in tool names, so rule detection allows leading spaces and ignores case. A detected rule becomes / if its pattern
+  # cannot be extracted.
   def edits_files: test("^\\s*(" + edit_tools + ")([^A-Za-z0-9_]|$)"; "i");
   def edit_scope:
     (first(capture("^(" + edit_tools + ")\\((?<pattern>.*)\\)$"; "i")) // null) as $rule
@@ -141,46 +160,48 @@ SKILL_SCOPE_DEFS='
     | scope_dirs;
 '
 
-# 設定の配列（1 つ目はユーザー設定）を読み、許可の条件を満たせば 1 行目に ok を、2 行目から、シンボリック
-# リンクを解決して比べ直すディレクトリを出す。満たさなければ何も出さない。スクリプトを置いてはいけない
-# ディレクトリは、作業ディレクトリ、プロジェクトの根、additionalDirectories、allowWrite、ファイルを書き換える
-# ツールの許可の規則が書き込める場所を含むディレクトリである。解決の前の文字列でスクリプトを含むものや「/」が
-# あれば、解決せずに拒否する。
-# 単独では動かない。jq には "$SA_JQ_PATH_DEFS $SKILL_SCOPE_DEFS $SKILL_SETTINGS_FILTER" をつなげて渡し、変数
-# $all（読んだすべての設定の配列）、$trusted（そのうちユーザー設定と管理設定の配列）、$home、$cwd、$project
-# （. と .. を解決した絶対パス）、$command（前後の空白を除いたコマンド）、$interpreter（sh・bash・python3）、
-# $script（スクリプトのパス）、$real（その実体）を --arg と --argjson で渡す（skill_script_allowed を参照）。
+# Read the array of settings (the first one is the user settings). If the conditions to allow are met, print ok on
+# line 1, and from line 2 print the directories to compare again after resolving symlinks. If they are not met, print
+# nothing. The directories where a script must not be are the directories that contain the working directory, the
+# project root, additionalDirectories, allowWrite, and the places that the allow rules of tools that edit files can
+# write to. If a string before resolution contains the script or is /, deny without resolving.
+# It does not run alone. Pass jq "$SA_JQ_PATH_DEFS $SKILL_SCOPE_DEFS $SKILL_SETTINGS_FILTER" joined together, and pass
+# the variables $all (the array of all settings read), $trusted (the array of the user and managed settings among
+# them), $home, $cwd, $project (absolute paths with . and .. resolved), $command (the command without leading and
+# trailing spaces), $interpreter (sh, bash, or python3), $script (the script path), and $real (its real path) with
+# --arg and --argjson (see skill_script_allowed).
 SKILL_SETTINGS_FILTER='
-  # excludedCommands のパターンを正規表現にする。旧い形の末尾の「:*」は「 *」と同じ意味である。
-  # 「 *」は引数がない場合も含め、広めに一致させる。
+  # Turn a pattern of excludedCommands into a regular expression. A trailing :* of the old form means the same as a
+  # space followed by *. A space followed by * matches broadly, including the case with no arguments.
   def pattern_regex:
     sub(":\\*$"; " *")
     | gsub("(?<c>[.^$|?+()\\[\\]{}\\\\])"; "\\\(.c)")
     | gsub(" \\*$"; "( .*)?")
     | gsub("\\*"; ".*")
     | "^" + . + "$";
-  # excludedCommands のパターンの最初の語（前の空白を除き、旧い形の「:*」は「 *」にしたもの）。語の区切りは、
-  # 改行を含むすべての空白とする。
+  # The first word of a pattern of excludedCommands (without leading spaces, and with the old :* turned into a space
+  # followed by *). Words are separated by any whitespace, including newlines.
   def rule_head: sub(":\\*$"; " *") | sub("^\\s+"; "") | capture("^(?<head>\\S*)").head;
-  # パターンの最初の語が、インタープリタの名前（$word）に一致しうれば真を返す。Claude Code が excludedCommands を
-  # 完全一致で比べるか前方一致で比べるかを確かめていないため、最初の語が一致しうるパターンは、コマンド全体に
-  # 一致しうるものとして扱う。読み違えても許可しない側になるよう、次のように広めに一致させる: 大文字と小文字を
-  # 区別しない。* と ? をワイルドカードとして読む。[ ] { } \ と引用符を含む語と空の語は一致しうるものとする。
-  # 「/」を含む語（/bin/sh など）は、最後の部分でも比べる。
+  # Return true if the first word of a pattern can match the interpreter name ($word). It is not confirmed whether
+  # Claude Code compares excludedCommands by exact match or by prefix, so a pattern whose first word can match is
+  # treated as one that can match the whole command. So that a misreading falls on the side of not allowing, match
+  # broadly as follows: ignore case. Read * and ? as wildcards. Treat a word with [ ] { } \ or quotes, and an empty
+  # word, as one that can match.
+  # For a word that contains / (such as /bin/sh), also compare its last part.
   def head_may_match($word):
     if . == "" or test("[\\[\\]{}\\\\\"\\x27]") then true
     else any(., (split("/") | last);
         (ascii_downcase | gsub("(?<c>[.^$|+()])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".") | "^" + . + "$") as $re
         | $word | ascii_downcase | test($re))
     end;
-  # ~/.claude/skills への書き込みを拒否する値と規則。展開や読み方を確かめられる「~」の形だけを数える
-  # （docs/architecture.md の 4.5 の表）。
+  # Values and rules that deny writes to ~/.claude/skills. Only the ~ forms whose expansion and reading can be
+  # confirmed are counted (the table in 4.5 of docs/architecture.md).
   def skills_write_denied: . as $value | any("~", "~/", "~/.claude", "~/.claude/", "~/.claude/skills", "~/.claude/skills/"; . == $value);
   def skills_edit_denied: . as $rule | any("Edit(~/**)", "Edit(~/.claude/**)", "Edit(~/.claude/skills/**)"; . == $rule);
   def strings_or_absent: . == null or (type == "array" and all(.[]; type == "string"));
-  # ユーザー設定と管理設定（$trusted）に、~/.claude/skills へのサンドボックスの書き込みの拒否と、Edit の権限の
-  # 拒否の両方がなければ許可しない。拒否の規則は、ほかの経路（--add-dir、--settings など）が足す許可より
-  # 優先されるため、フックから見えない経路があっても、スクリプトを書き換えられない。
+  # Do not allow unless the user settings and managed settings ($trusted) have both a sandbox write deny for
+  # ~/.claude/skills and an Edit permission deny. Deny rules take precedence over allowances that other routes (such
+  # as --add-dir and --settings) add, so even if there is a route that the hook cannot see, the script cannot be edited.
   select($trusted | type == "array" and length > 0 and all(.[]; type == "object"))
   | select(any($trusted[]; .sandbox.filesystem.denyWrite | if type == "array" then .[] else empty end | select(type == "string") | skills_write_denied)
            and any($trusted[]; .permissions.deny | if type == "array" then .[] else empty end | select(type == "string") | skills_edit_denied))
@@ -195,8 +216,8 @@ SKILL_SETTINGS_FILTER='
            and all(.[]; .sandbox.allowUnsandboxedCommands | . == null or . == false))
   | select(all(.[]; [.sandbox.excludedCommands, .sandbox.filesystem.allowWrite, .sandbox.filesystem.denyWrite,
                      .permissions.additionalDirectories, .permissions.allow, .permissions.deny] | all(.[]; strings_or_absent)))
-  # 設定の env が、インタープリタの読み込むファイルや探す場所を変える変数（RISKY_ENV_NAMES と PATH）を
-  # 持てば許可しない。
+  # Do not allow if the env of a setting has a variable that changes the files the interpreter loads or the places
+  # it searches (RISKY_ENV_NAMES and PATH).
   | select(all(.[]; (.env // {}) | type == "object" and (keys | any(. as $name | $risky | index($name)) | not)))
   | [ .[] | .sandbox.excludedCommands // [] | .[] ] as $excluded
   | select(any($excluded[]; . as $pattern | ($command | test($pattern | pattern_regex)) or ($pattern | rule_head | head_may_match($interpreter))) | not)
@@ -204,18 +225,20 @@ SKILL_SETTINGS_FILTER='
       (.[] | .permissions.additionalDirectories // [] | .[] | additional_dir_scope),
       (.[] | .sandbox.filesystem.allowWrite // [] | .[] | write_scope),
       (.[] | .permissions.allow // [] | .[] | select(edits_files) | edit_scope) ] as $raw
-  # 制御文字を含む値は、ディレクトリを 1 行ずつ出す形で正確に再現できないため許可しない。
+  # A value with control characters cannot be reproduced exactly in the form of one directory per line, so do not
+  # allow.
   | select(all($raw[]; test("[[:cntrl:]]") | not))
   | [ $raw[] | normalize ] | unique as $directories
-  # 大文字と小文字だけが違う書き方は、ここでは比べない。すべてのディレクトリを、解決の後に
-  # is_outside_directory が大文字と小文字を区別せずに比べ直す。
+  # Spellings that differ only in upper and lower case are not compared here. After resolution,
+  # is_outside_directory compares every directory again, ignoring case.
   | select(any($directories[]; . == "/" or contains_path($script) or contains_path($real)) | not)
   | "ok", $directories[]'
 
-# 案内の文を組み立てられないときに返す拒否。jq を使わずに出せるよう、決まった文にする。
-FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"承認プロンプトの代わりに拒否しました（拒否の文を組み立てられませんでした）。ルールの『拒否される形のコマンド』に従って書き直すか、利用者が ! で実行する 1 行を示してください。"}}}'
+# The deny returned when the guidance message cannot be built. It is a fixed message, so it can be printed without jq.
+FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied instead of showing an approval prompt (the full message could not be built). Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !."}}}'
 
-# 拒否する入力なら、提案されたディレクトリの配列を出す（ないときは空の配列）。ほかの入力では何も出さない。
+# For input to deny, print the array of suggested directories (an empty array when there are none). For other input,
+# print nothing.
 SELECT_FILTER='
   select(type == "object" and .tool_name == "Bash" and .permission_mode == "auto")
   | [ (.permission_suggestions // [])
@@ -227,9 +250,9 @@ SELECT_FILTER='
 
 MESSAGE_FILTER='
   def denial:
-    "承認プロンプトの代わりに拒否しました。ルールの『拒否される形のコマンド』に従って書き直すか、利用者が ! で実行する 1 行を示してください。";
+    "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !.";
   def check_line:
-    "- dir \(.value): \(.result // "判定できない")（\(.reason // "allow.sh check の出力を読めない")）";
+    "- dir \(.value): \(.result // "could not be judged") (\(.reason // "the output of allow.sh check could not be read"))";
   {
     hookSpecificOutput: {
       hookEventName: "PermissionRequest",
@@ -238,30 +261,31 @@ MESSAGE_FILTER='
         message: (
           denial
           + (if $judged | not then
-               "\nClaude Code が提案したディレクトリの追加を、allow.sh check で判定できませんでした（設定は変更していません）。"
+               "\nThe directories Claude Code suggested adding could not be judged with allow.sh check (settings unchanged)."
              elif length > 0 then
-               "\nClaude Code が提案したディレクトリの追加を allow.sh check で判定しました（設定は変更していません）:\n"
+               "\nThe directories Claude Code suggested adding were judged with allow.sh check (settings unchanged):\n"
                + (map(check_line) | join("\n"))
-               + skipped_note($total; length; $max; "提案")
-               + "\nrefuse のものは提案しません。ok や confirm でも、追加したディレクトリにはサンドボックスの中のコマンドからも書き込めるため、まずコマンドの書き直しを考えてください。"
+               + skipped_note($total; length; $max; "suggestion")
+               + "\nDo not suggest refused directories. Even for ok or confirm, sandboxed commands can write to an added directory, so try rewriting the command first."
              else "" end)
         )
       }
     }
   }'
 
-# 読む設定ファイルを、{"all": すべての設定の配列, "trusted": ユーザー設定と管理設定の配列} の JSON にして出す。
-# どちらの配列も、ユーザー設定が先頭である。第 1 引数はホーム、第 2 引数はプロジェクトの根、第 3 引数は
-# 作業ディレクトリである。ないファイルは飛ばす。あるのに読めないファイル、
-# JSON でないファイル、あるかないかを確かめられないファイル（lib.sh の sa_is_absent）があれば偽を返す。
-# ユーザー設定は、ちょうど 1 つの JSON の値を求める（許可の条件の根拠になるため）。ほかのファイルは、空なら
-# 設定なしとし、値が 2 つ以上あれば並べて足す。ほかのファイルの値は条件を厳しくすることしかできないため、
-# フックが Claude Code より多く読んでも、許可する側には倒れない。フックが読み落とすと許可する側に倒れうる
-# ため、読み落としうる形（読めない、一覧できない、あるかないかを確かめられない）は許可しない。
+# Print the settings files to read as JSON: {"all": the array of all settings, "trusted": the array of the user and
+# managed settings}. In both arrays the user settings come first. Argument 1 is the home, argument 2 is the project
+# root, and argument 3 is the working directory. Missing files are skipped. Return false if a file exists but cannot
+# be read, is not JSON, or cannot be confirmed to exist or not (sa_is_absent of lib.sh).
+# The user settings must be exactly one JSON value (they are the basis of the conditions to allow). Another file that
+# is empty means no settings, and another file with two or more values has all of them added. The values of the other
+# files can only make the conditions stricter, so even if the hook reads more than Claude Code, it does not lean
+# toward allowing. If the hook misses a file, it may lean toward allowing, so forms that may be missed (unreadable,
+# not listable, existence not confirmable) are not allowed.
 read_settings() (
     settings=$(jq -c -n --slurpfile user "$1/.claude/settings.json" \
         'if ($user | length) == 1 then {all: $user, trusted: $user} else error("user settings") end' 2>/dev/null) || exit 1
-    # 第 1 引数のファイルを足す。第 2 引数が trusted なら、trusted の配列にも足す。
+    # Add the file in argument 1. If argument 2 is trusted, also add it to the trusted array.
     add() {
         if [ -e "$1" ]; then
             settings=$(printf '%s' "$settings" | jq -c --slurpfile file "$1" --arg scope "$2" \
@@ -274,14 +298,14 @@ read_settings() (
         add "$dir/.claude/settings.json" project || exit 1
         add "$dir/.claude/settings.local.json" project || exit 1
     done
-    # 第 1 引数の管理設定のディレクトリを読む。第 2 引数は add の第 2 引数である。
+    # Read the managed settings directory in argument 1. Argument 2 is argument 2 of add.
     add_managed() {
         add "$1/managed-settings.json" "$2" || return 1
         if [ -e "$1/managed-settings.d" ]; then
-            # 中を一覧できないと、読まない設定が残るため許可しない。
+            # If the contents cannot be listed, some settings stay unread, so do not allow.
             [ -d "$1/managed-settings.d" ] && [ -r "$1/managed-settings.d" ] && [ -x "$1/managed-settings.d" ] || return 1
-            # Claude Code がドットで始まる名前のファイルを読むかを確かめていないため、それらも読む
-            # （読む設定を増やすだけで、条件を緩めない）。
+            # It is not confirmed whether Claude Code reads files whose names start with a dot, so read them too
+            # (this only adds settings to read and does not loosen the conditions).
             for file in "$1/managed-settings.d"/*.json "$1/managed-settings.d"/.[!.]*.json "$1/managed-settings.d"/..?*.json; do
                 add "$file" "$2" || return 1
             done
@@ -291,22 +315,24 @@ read_settings() (
     }
     add_managed "/Library/Application Support/ClaudeCode" trusted || exit 1
     add_managed /etc/claude-code trusted || exit 1
-    # テストのために指定したディレクトリは、条件を厳しくする設定としてだけ読む。拒否の規則の条件（trusted）には
-    # 数えない。環境変数で指せる場所の規則で、条件を満たせないようにするためである。
+    # A directory given for tests is read only as settings that make the conditions stricter. It does not count for
+    # the condition on deny rules (trusted). This is so that rules in a place an environment variable can point to
+    # cannot meet that condition.
     if [ -n "${SANDBOX_ALLOW_EXTRA_MANAGED_DIR:-}" ]; then
         add_managed "$SANDBOX_ALLOW_EXTRA_MANAGED_DIR" extra || exit 1
     fi
     printf '%s\n' "$settings"
 )
 
-# 第 1 引数の書き換えられるディレクトリ（. と .. を解決したもの）について、比べる対象（TARGETS）のどれもが、
-# そのディレクトリの中にも、シンボリックリンクを解決したディレクトリの中にもなければ真を返す。解決できない
-# ときや小文字にできないときと、ディレクトリ（解決の前と後）に ASCII の印字できる文字以外があるときや、
-# /System/Volumes/Data の下（lib.sh の sa_is_data_volume_alias）にあるときは偽を返す。
-# ASCII の大文字と小文字は区別せずに比べる（理由は lib.sh の sa_lower の説明を参照する）。
-# TARGETS は、小文字にした絶対パスを 1 行に 1 つずつ並べたもので、呼び出し元の skill_script_allowed の
-# サブシェルで設定済みである（lib.sh の sa_each が渡せる引数は 1 つだけのため）。スクリプトとその実体、
-# インタープリタを探す PATH のディレクトリ（解決の前と後）、インタープリタの実体である。
+# Return true if none of the targets to compare (TARGETS) is inside the writable directory in argument 1 (with . and
+# .. resolved) or inside that directory with symlinks resolved. Return false if it cannot be resolved or lowercased,
+# if the directory (before or after resolution) has characters other than printable ASCII, or if it is under
+# /System/Volumes/Data (sa_is_data_volume_alias of lib.sh).
+# ASCII upper and lower case are compared as the same (see the description of sa_lower in lib.sh for the reason).
+# TARGETS lists lowercased absolute paths, one per line. It is already set in the subshell of the caller,
+# skill_script_allowed (because sa_each of lib.sh can pass only one argument). The targets are the script and its
+# real path, the directories of PATH used to find the interpreter (before and after resolution), and the real path
+# of the interpreter.
 is_outside_directory() {
     _dir=$1
     sa_is_printable_ascii "$_dir" || return 1
@@ -318,8 +344,8 @@ is_outside_directory() {
     sa_each "$SA_NL" is_target_outside "$TARGETS"
 }
 
-# 第 1 引数の対象が、is_outside_directory の _dir と _resolved のどちらの中にもなければ真を返す。対象が
-# /System/Volumes/Data の下にあれば、同じ場所を違う書き方で指しうるため偽を返す。
+# Return true if the target in argument 1 is in neither _dir nor _resolved of is_outside_directory. If the target is
+# under /System/Volumes/Data, it may point to the same place in another spelling, so return false.
 is_target_outside() {
     ! sa_is_data_volume_alias "$1" || return 1
     if sa_is_within "$1" "$_dir" || sa_is_within "$1" "$_resolved"; then
@@ -328,12 +354,14 @@ is_target_outside() {
     return 0
 }
 
-# PATH の部分（第 1 引数）を、印を付けた 1 行で出す。INTERPRETER がそこにある実行できる通常のファイルなら「+」、
-# そこにないなら「-」、ないことを確かめられない（親のディレクトリを検索できないなど）なら「?」を前に付ける。
-# 相対パスの部分は、実行するシェルの作業ディレクトリを基準にするため、ここでは調べずに「-」を付けて出す
-# （見つかったディレクトリより前にあれば、path_dir_targets が拒否する）。見つかった後の部分は、調べずに
-# 何も出さない（_path_found。sa_each は、呼ぶ関数を同じサブシェルで続けて動かすため、値が次の呼び出しに残る）。
-# 偽は返さない。
+# Print a part of PATH (argument 1) as one marked line. Put + in front if INTERPRETER is an executable regular file
+# there, - if it is not there, and ? if its absence cannot be confirmed (for example, the parent directory cannot be
+# searched).
+# A relative part is based on the working directory of the shell that runs the command, so print it with - without
+# checking it here (if it comes before the directory where the interpreter was found, path_dir_targets denies it).
+# Parts after the interpreter was found are not checked, and nothing is printed for them (_path_found. sa_each runs
+# the called function again and again in the same subshell, so the value stays for the next call).
+# Never returns false.
 path_entry() {
     [ "$_path_found" = no ] || return 0
     case $1 in
@@ -353,9 +381,9 @@ path_entry() {
     fi
 }
 
-# path_entry の印の付いた行（第 1 引数）のディレクトリを、小文字にした解決の前と後のパスの 2 行で出す。
-# 「?」の行（あるかを確かめられない）、絶対パスでないとき、解決できないとき、ASCII の印字できる文字以外が
-# あるときは偽を返す。
+# Print the directory of a line marked by path_entry (argument 1) as two lines: the lowercased paths before and after
+# resolution. Return false for a ? line (existence cannot be confirmed), when it is not an absolute path, when it
+# cannot be resolved, or when it has characters other than printable ASCII.
 path_dir_targets() {
     case $1 in
         [-+]/*) ;;
@@ -369,11 +397,11 @@ path_dir_targets() {
     printf '%s\n%s\n' "$_path_dir" "$_path_real"
 }
 
-# インタープリタ（INTERPRETER）を PATH から探し、比べる対象を 1 行に 1 つずつ出す。PATH の先頭から、
-# インタープリタが見つかったディレクトリまでのすべてのディレクトリ（解決の前と後）と、インタープリタの実体である。
-# 見つかったディレクトリより前のディレクトリも含めるのは、そこに同じ名前のファイルを置かれると、先に
-# 見つかるためである。見つかったディレクトリより後ろの部分は調べない。PATH がないとき、空の部分（作業
-# ディレクトリを表す）か制御文字を含むとき、インタープリタが見つからないときは偽を返す。
+# Find the interpreter (INTERPRETER) in PATH, and print the targets to compare, one per line: every directory from the
+# start of PATH up to the directory where the interpreter was found (before and after resolution), and the real path
+# of the interpreter. Directories before the found one are included because a file with the same name placed there
+# would be found first. Parts after the found directory are not checked. Return false when PATH is not set, when it
+# has an empty part (which means the working directory) or control characters, or when the interpreter is not found.
 interpreter_targets() {
     [ -n "${PATH:-}" ] || return 1
     ! sa_has_control "$PATH" || return 1
@@ -387,7 +415,7 @@ interpreter_targets() {
         *"$SA_NL+"*) ;;
         *) return 1 ;;
     esac
-    # 見つかったディレクトリまでの行。最後の行が、見つかったディレクトリである。
+    # The lines up to the found directory. The last line is the found directory.
     _after=${_listing#*"$SA_NL+"}
     _found=${_after%%"$SA_NL"*}
     _upto=${_listing%%"$SA_NL+"*}$SA_NL+$_found
@@ -398,14 +426,15 @@ interpreter_targets() {
     printf '%s\n' "$_found_real"
 }
 
-# インタープリタが読み込むファイルや探す場所を変える環境変数の名前。フックの環境と、設定の env のどちらかに
-# あれば許可しない（値によらない）。許可したスクリプトを動かすインタープリタが、書き換えられるファイルを
-# 読み込みうるためである。
+# Names of environment variables that change the files the interpreter loads or the places it searches. If any of
+# them is in the environment of the hook or in the env of the settings, do not allow (whatever the value). The
+# interpreter that runs an allowed script could load a file that can be edited.
 RISKY_ENV_NAMES='BASH_ENV ENV SHELLOPTS BASHOPTS PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTHONPLATLIBDIR DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH DYLD_FALLBACK_LIBRARY_PATH LD_PRELOAD LD_LIBRARY_PATH'
 
-# RISKY_ENV_NAMES のどれもフックの環境（書き出された変数）になければ真を返す。bash の SHELLOPTS のように、
-# 書き出さなくてもシェルの変数としてある名前があるため、変数があるかではなく、export -p の出力で調べる。
-# 値の中に同じ形の文字列があっても、許可しない側に倒れるだけである。
+# Return true if none of RISKY_ENV_NAMES is in the environment of the hook (exported variables). Some names, such as
+# SHELLOPTS of bash, exist as shell variables without export, so check the output of export -p, not whether the
+# variable exists.
+# If a value contains a string of the same form, the result only leans toward not allowing.
 has_no_risky_env() {
     _exported=$(export -p) || return 1
     _exported=$SA_NL$_exported$SA_NL
@@ -417,12 +446,12 @@ has_no_risky_env() {
     return 0
 }
 
-# 許可してよいスキルのスクリプトの呼び出しなら真を返す。第 1 引数はフックの入力である。
-# 変数を呼び出し元に残さないよう、サブシェルで動かす。
+# Return true if the input is a call of a skill script that may be allowed. Argument 1 is the hook input.
+# Run in a subshell so that no variables are left in the caller.
 skill_script_allowed() (
     [ "$HAS_LIB" = yes ] || exit 1
     home=$(sa_normalize "${HOME:-/}") && [ -n "$home" ] && [ "$home" != / ] || exit 1
-    # ユーザー設定の場所を変えているときは、読むべき設定を確かめられない。
+    # When the location of the user settings is changed, the settings to read cannot be confirmed.
     if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
         config_dir=$(sa_normalize "$CLAUDE_CONFIG_DIR") && [ "$config_dir" = "$home/.claude" ] || exit 1
     fi
@@ -439,26 +468,28 @@ skill_script_allowed() (
         *) exit 1 ;;
     esac
     [ -n "$script" ] && [ -f "$script" ] || exit 1
-    # パスのどこかがシンボリックリンクなら、実体が書き換えられる場所にありうるため許可しない。
+    # If any part of the path is a symlink, the real file may be in a place that can be edited, so do not allow.
     real_home=$(sa_resolve "$home") && [ -n "$real_home" ] || exit 1
     real=$(sa_resolve "$script") && [ -n "$real" ] || exit 1
     [ "$real" = "$real_home/${script#"$home"/}" ] || exit 1
-    # ハードリンクがあると、拒否の規則はパスで比べるため、別の名前から同じ中身を書き換えられうる。導入した
-    # スクリプトのリンクの数は 1 なので、1 でなければ許可しない。
+    # With a hard link, the same content could be edited through another name, because deny rules compare paths. An
+    # installed script has a link count of 1, so do not allow if it is not 1.
     links=$(find "$real" -prune -links 1 -print 2>/dev/null) && [ "$links" = "$real" ] || exit 1
-    # スクリプトと実体のパスは、ASCII の印字できる文字だけに限る（理由は lib.sh の sa_lower の説明を参照する）。
-    # ~/.claude/skills/ より後ろは SKILL_COMMAND_FILTER が英数字と _.+- に限るため、ASCII 以外が入りうるのは
-    # ホームの部分である。
+    # Limit the paths of the script and its real path to printable ASCII characters (see the description of sa_lower
+    # in lib.sh for the reason). SKILL_COMMAND_FILTER limits the part after ~/.claude/skills/ to letters, digits, and
+    # _.+-, so characters other than ASCII can only be in the home part.
     sa_is_printable_ascii "$script" && sa_is_printable_ascii "$real" || exit 1
     script_lower=$(sa_lower "$script") && [ -n "$script_lower" ] || exit 1
     real_lower=$(sa_lower "$real") && [ -n "$real_lower" ] || exit 1
-    # インタープリタも PATH から探されるため、スクリプトと同じく、書き換えられる場所にないことを確かめる。
+    # The interpreter is also found in PATH, so, as with the script, confirm that it is not in a place that can be
+    # edited.
     interpreter=$(interpreter_targets) && [ -n "$interpreter" ] || exit 1
     TARGETS="$script_lower$SA_NL$real_lower$SA_NL$interpreter"
     cwd=$(printf '%s' "$1" | jq -r '.cwd | if type == "string" and startswith("/") and (test("[[:cntrl:]]") | not) then . else empty end' 2>/dev/null) \
         && [ -n "$cwd" ] || exit 1
     cwd=$(sa_normalize "$cwd") && [ -n "$cwd" ] || exit 1
-    # Claude Code はプロジェクトの設定を、セッションを始めたディレクトリから読む。cd のあとの cwd からは求められない。
+    # Claude Code reads the project settings from the directory where the session started. They cannot be found from
+    # the cwd after cd.
     case "${CLAUDE_PROJECT_DIR:-}" in
         *"
 "*) exit 1 ;;
@@ -472,9 +503,9 @@ skill_script_allowed() (
         --arg risky "$RISKY_ENV_NAMES PATH" \
         '$settings.all as $all | $settings.trusted as $trusted | ($risky | split(" ")) as $risky | '"$SA_JQ_PATH_DEFS $SKILL_SCOPE_DEFS $SKILL_SETTINGS_FILTER" \
         2>/dev/null) || exit 1
-    # 1 行目は ok、2 行目からは書き換えられるディレクトリ（作業ディレクトリ、プロジェクトの根、追加した
-    # ディレクトリ、書き込みを許可した場所）である。作業ディレクトリは必ずあるため、ディレクトリがなければ
-    # 判定に失敗したとみなす（lib.sh の sa_each は、空の一覧に偽を返す）。
+    # Line 1 is ok, and the lines from line 2 are the writable directories (the working directory, the project root,
+    # added directories, and the places where writes are allowed). The working directory is always there, so if there
+    # are no directories, the check is treated as failed (sa_each of lib.sh returns false for an empty list).
     case $verdict in
         "ok$SA_NL"?*) ;;
         *) exit 1 ;;
@@ -491,7 +522,7 @@ if skill_script_allowed "$input"; then
     exit 0
 fi
 
-# checks は判定の結果の配列である。提案を判定できなかったときは、judged を false にして、判定できなかったことを示す。
+# checks is the array of check results. If the suggestions could not be checked, judged is set to false to show that.
 checks='[]'
 judged=true
 if [ -f "$ALLOW_SCRIPT" ] && [ "$HAS_LIB" = yes ]; then

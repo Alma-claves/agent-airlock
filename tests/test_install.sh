@@ -1,4 +1,4 @@
-# install.sh を一時的な HOME で検査する。実際の ~/.claude は変更しない。tests/run.sh から読み込まれる。
+# Check install.sh with a temporary HOME. Does not change the real ~/.claude. Loaded by tests/run.sh.
 
 INSTALL_WORK=$(mktemp -d "${TMPDIR:-/tmp}/install-test.XXXXXX")
 
@@ -16,36 +16,37 @@ install_field() {
     printf '%s\n' "$1" | sed -n "s/^$2: //p"
 }
 
-# 新規の導入。
+# A new install.
 install_home_reset 1
 output=$(install_run --os Linux)
-assert_eq "新規: 成功する" 0 "$?"
-assert_eq "新規: 設定を作る" true "$(jq -r .sandbox.enabled "$INSTALL_SETTINGS")"
-assert_eq "新規: 標準の deny を入れる" "$(jq '.permissions.deny | length' config/base.json)" "$(jq '.permissions.deny | length' "$INSTALL_SETTINGS")"
-assert_eq "新規: 変更ありと示す" yes "$(install_field "$output" settings_changed)"
-assert_contains "新規: MCP のツールが allow に挙げるまで止まることを知らせる" "$(install_field "$output" notice)" "permissions.allow"
-assert_eq "新規: MCP のフックを登録する" 1 \
+assert_eq "new: succeeds" 0 "$?"
+assert_eq "new: creates the settings" true "$(jq -r .sandbox.enabled "$INSTALL_SETTINGS")"
+assert_eq "new: adds the deny of the base settings" "$(jq '.permissions.deny | length' config/base.json)" "$(jq '.permissions.deny | length' "$INSTALL_SETTINGS")"
+assert_contains "new: shows the added count for each setting" "$output" "  permissions.deny: $(jq '.permissions.deny | length' config/base.json) added"
+assert_contains "new: tells that MCP tools stay blocked until allowed" "$output" "MCP tools stay blocked until you allow them"
+assert_empty "new: prints no line longer than 120 characters" "$(printf '%s\n' "$output" | grep -v "$INSTALL_HOME" | grep -E '.{121}')"
+assert_eq "new: registers the mcp hook" 1 \
     "$(jq '[.hooks.PreToolUse[]? | select(.matcher == "mcp__.*" and (.hooks[0].command | contains("mcp-allow-hook.sh")))] | length' "$INSTALL_SETTINGS")"
-if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/mcp-allow-hook.sh" ]; then pass; else fail "新規: MCP のフックを置く"; fi
-if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/SKILL.md" ]; then pass; else fail "新規: スキルを置く"; fi
-if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/allow.sh" ]; then pass; else fail "新規: スクリプトを置く"; fi
-if [ -f "$INSTALL_HOME/.claude/rules/agent-airlock/sandbox.md" ]; then pass; else fail "新規: ルールを置く"; fi
-if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "新規: スキル mcp-onboard を置く"; fi
-if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/scripts/apply-list.sh" ]; then pass; else fail "新規: 一覧を書き込むスクリプトを置く"; fi
-if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/.agent-airlock-managed" ]; then pass; else fail "新規: スキル mcp-onboard に目印を置く"; fi
-assert_contains "新規: MCP の知らせでスキル mcp-onboard を案内する" "$(install_field "$output" notice)" "mcp-onboard"
+if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/mcp-allow-hook.sh" ]; then pass; else fail "new: places the mcp hook"; fi
+if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/SKILL.md" ]; then pass; else fail "new: places the skill"; fi
+if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/allow.sh" ]; then pass; else fail "new: places the script"; fi
+if [ -f "$INSTALL_HOME/.claude/rules/agent-airlock/sandbox.md" ]; then pass; else fail "new: places the rules"; fi
+if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "new: places the mcp-onboard skill"; fi
+if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/scripts/apply-list.sh" ]; then pass; else fail "new: places the script that writes the list"; fi
+if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/.agent-airlock-managed" ]; then pass; else fail "new: places the marker in the mcp-onboard skill"; fi
+assert_contains "new: the MCP notice points to the document" "$output" "docs/allowance-flow.md, section 7"
 
-# やり直しても変わらない。
+# Running it again changes nothing.
 before=$(cat "$INSTALL_SETTINGS")
 output=$(install_run --os Linux)
-assert_eq "再実行: 成功する" 0 "$?"
-assert_eq "再実行: 変更なしと示す" no "$(install_field "$output" settings_changed)"
-assert_eq "再実行: 設定が変わらない" "$before" "$(cat "$INSTALL_SETTINGS")"
-assert_empty "再実行: 重複がない" "$(jq -r '.permissions.deny | group_by(.) | map(select(length > 1)) | .[][0]' "$INSTALL_SETTINGS")"
-assert_eq "再実行: フックが増えない" 1 "$(jq '.hooks.PostToolUseFailure | length' "$INSTALL_SETTINGS")"
-assert_eq "再実行: 問いのフックが増えない" 1 "$(jq '.hooks.PermissionRequest | length' "$INSTALL_SETTINGS")"
+assert_eq "rerun: succeeds" 0 "$?"
+assert_contains "rerun: shows no changes" "$output" "  No changes"
+assert_eq "rerun: the settings do not change" "$before" "$(cat "$INSTALL_SETTINGS")"
+assert_empty "rerun: no duplicates" "$(jq -r '.permissions.deny | group_by(.) | map(select(length > 1)) | .[][0]' "$INSTALL_SETTINGS")"
+assert_eq "rerun: no extra hook" 1 "$(jq '.hooks.PostToolUseFailure | length' "$INSTALL_SETTINGS")"
+assert_eq "rerun: no extra prompt hook" 1 "$(jq '.hooks.PermissionRequest | length' "$INSTALL_SETTINGS")"
 
-# 以前の版を導入した設定と、利用者が足したフックを保つ。
+# Keep the settings installed by an earlier version and the hooks that the user added.
 install_home_reset upgrade
 mkdir -p "$INSTALL_HOME/.claude"
 jq -n '{hooks: {
@@ -53,49 +54,62 @@ jq -n '{hooks: {
   PermissionRequest: [{matcher: "Edit", hooks: [{type: "command", command: "sh mine.sh"}]}]
 }}' > "$INSTALL_SETTINGS"
 install_run --os Linux >/dev/null
-assert_eq "更新: 成功する" 0 "$?"
-assert_eq "更新: 以前のフックを残す" true "$(jq '[.hooks.PostToolUseFailure[].hooks[].command] | index("sh old.sh") != null' "$INSTALL_SETTINGS")"
-assert_eq "更新: 利用者の問いのフックを残す" true "$(jq '[.hooks.PermissionRequest[].hooks[].command] | index("sh mine.sh") != null' "$INSTALL_SETTINGS")"
-assert_eq "更新: 問いのフックを 1 件足す" 1 "$(jq '[.hooks.PermissionRequest[] | select(.matcher == "Bash")] | length' "$INSTALL_SETTINGS")"
+assert_eq "update: succeeds" 0 "$?"
+assert_eq "update: keeps the earlier hook" true "$(jq '[.hooks.PostToolUseFailure[].hooks[].command] | index("sh old.sh") != null' "$INSTALL_SETTINGS")"
+assert_eq "update: keeps the prompt hook of the user" true "$(jq '[.hooks.PermissionRequest[].hooks[].command] | index("sh mine.sh") != null' "$INSTALL_SETTINGS")"
+assert_eq "update: adds one prompt hook" 1 "$(jq '[.hooks.PermissionRequest[] | select(.matcher == "Bash")] | length' "$INSTALL_SETTINGS")"
 
-# 導入済みのものは置き換える。
+# Replace what is already installed.
 touch "$INSTALL_HOME/.claude/skills/sandbox-allow/stale"
 install_run --os Linux >/dev/null
-if [ -e "$INSTALL_HOME/.claude/skills/sandbox-allow/stale" ]; then fail "再実行: 古いファイルを残さない"; else pass; fi
+if [ -e "$INSTALL_HOME/.claude/skills/sandbox-allow/stale" ]; then fail "rerun: does not keep old files"; else pass; fi
 
-# --dry-run は何も書かない。
+# --dry-run writes nothing.
 install_home_reset 2
 output=$(install_run --os Linux --dry-run)
-assert_eq "dry-run: 成功する" 0 "$?"
-assert_contains "dry-run: 差分を示す" "$output" '"enabled": true'
-assert_contains "dry-run: スキル mcp-onboard の配置先を示す" "$output" "would_install: $INSTALL_HOME/.claude/skills/mcp-onboard"
-assert_contains "dry-run: MCP のツールが allow に挙げるまで拒否されることを知らせる" "$(install_field "$output" notice)" "mcp-allow-hook.sh が呼び出しを拒否します"
-if [ -e "$INSTALL_HOME/.claude" ]; then fail "dry-run: 何も作らない"; else pass; fi
+assert_eq "dry-run: succeeds" 0 "$?"
+assert_contains "dry-run: shows that nothing is written" "$output" "(dry run: nothing will be written)"
+assert_contains "dry-run: shows the added values for each setting" "$output" "  sandbox.enabled
+    + true"
+assert_contains "dry-run: shows all the added values" "$output" "    + Bash(git rebase *)"
+assert_contains "dry-run: shows the placement of the mcp-onboard skill" "$output" "  skills/mcp-onboard"
+assert_contains "dry-run: shows what to do next" "$output" "Next: run the same command without --dry-run."
+if [ -e "$INSTALL_HOME/.claude" ]; then fail "dry-run: creates nothing"; else pass; fi
 
-# プロファイル。
+# Profiles.
 install_home_reset 3
 install_run --os Linux --profile node,go >/dev/null
-assert_contains "プロファイル: 接続先を追加する" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "registry.npmjs.org"
-assert_contains "プロファイル: 2 つ目も追加する" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "proxy.golang.org"
-assert_contains "プロファイル: 標準も残す" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "github.com"
-assert_not_contains "OS: Linux では ~/Library を除く" "$(jq -c .sandbox.filesystem "$INSTALL_SETTINGS")" "Library"
-assert_eq "OS: Linux では macos を入れない" null "$(jq -c .sandbox.network.allowMachLookup "$INSTALL_SETTINGS")"
+assert_contains "profile: adds the hosts" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "registry.npmjs.org"
+assert_contains "profile: adds the second one too" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "proxy.golang.org"
+assert_contains "profile: keeps the base settings too" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "github.com"
+assert_not_contains "OS: leaves out ~/Library on Linux" "$(jq -c .sandbox.filesystem "$INSTALL_SETTINGS")" "Library"
+assert_eq "OS: does not add macos on Linux" null "$(jq -c .sandbox.network.allowMachLookup "$INSTALL_SETTINGS")"
 
 install_home_reset 4
 install_run --os Darwin --profile node >/dev/null
-assert_contains "OS: macOS では ~/Library を残す" "$(jq -c .sandbox.filesystem "$INSTALL_SETTINGS")" "Library"
-assert_eq "OS: macOS では macos を自動で入れる" '["com.apple.trustd.agent"]' "$(jq -c .sandbox.network.allowMachLookup "$INSTALL_SETTINGS")"
+assert_contains "OS: keeps ~/Library on macOS" "$(jq -c .sandbox.filesystem "$INSTALL_SETTINGS")" "Library"
+assert_eq "OS: adds macos automatically on macOS" '["com.apple.trustd.agent"]' "$(jq -c .sandbox.network.allowMachLookup "$INSTALL_SETTINGS")"
+
+# A profile chosen more than once is used only once.
+install_run --os Darwin --profile macos,node,node >/dev/null
+assert_eq "profile: records it in the manifest without duplicates" '["macos","node"]' "$(jq -c .profiles "$INSTALL_HOME/.claude/agent-airlock.manifest.json")"
+
+# A relative path in --home. When the settings already exist, the same place is used too.
+INSTALL_ROOT=$(pwd -P)
+(cd "$INSTALL_WORK" && "$TEST_SHELL" "$INSTALL_ROOT/install.sh" --home "${INSTALL_HOME##*/}" --os Linux) >/dev/null
+assert_eq "--home: succeeds with a relative path" 0 "$?"
+assert_eq "--home: changes the same settings with a relative path" null "$(jq -c .sandbox.network.allowMachLookup "$INSTALL_SETTINGS")"
 
 install_home_reset 5
 install_run --os Linux --profile nosuch >/dev/null 2>&1
-assert_eq "プロファイル: 不明な名前は終了コード 2" 2 "$?"
+assert_eq "profile: exit code 2 for an unknown name" 2 "$?"
 install_run --os Linux --profile ../base >/dev/null 2>&1
-assert_eq "プロファイル: パスは終了コード 2" 2 "$?"
-if [ -e "$INSTALL_HOME/.claude" ]; then fail "プロファイル: 誤りなら何も作らない"; else pass; fi
+assert_eq "profile: exit code 2 for a path" 2 "$?"
+if [ -e "$INSTALL_HOME/.claude" ]; then fail "profile: creates nothing on an error"; else pass; fi
 output=$("$TEST_SHELL" install.sh --list-profiles)
-assert_contains "--list-profiles で一覧を示す" "$output" "local-server"
+assert_contains "--list-profiles: shows the list" "$output" "local-server"
 
-# 既存の設定へのマージ。
+# Merge into existing settings.
 install_home_reset 6
 mkdir -p "$INSTALL_HOME/.claude"
 cat > "$INSTALL_SETTINGS" <<'JSON'
@@ -107,97 +121,102 @@ cat > "$INSTALL_SETTINGS" <<'JSON'
 JSON
 original=$(cat "$INSTALL_SETTINGS")
 output=$(install_run --os Linux)
-assert_eq "マージ: ほかのキーを保つ" dark "$(jq -r .theme "$INSTALL_SETTINGS")"
-assert_eq "マージ: 既存の値を先頭に保つ" internal.example.com "$(jq -r '.sandbox.network.allowedDomains[0]' "$INSTALL_SETTINGS")"
-assert_eq "マージ: 同じ値を重複させない" 1 "$(jq '[.sandbox.network.allowedDomains[] | select(. == "github.com")] | length' "$INSTALL_SETTINGS")"
-assert_contains "マージ: 既存の allow を保つ" "$(jq -c .permissions.allow "$INSTALL_SETTINGS")" "Bash(ls *)"
-assert_contains "マージ: ask があれば警告する" "$output" "permissions.ask"
-backup=$(install_field "$output" backup)
-assert_eq "マージ: バックアップに元の内容が残る" "$original" "$(cat "$backup")"
+assert_eq "merge: keeps the other keys" dark "$(jq -r .theme "$INSTALL_SETTINGS")"
+assert_eq "merge: keeps the existing values first" internal.example.com "$(jq -r '.sandbox.network.allowedDomains[0]' "$INSTALL_SETTINGS")"
+assert_eq "merge: does not duplicate the same value" 1 "$(jq '[.sandbox.network.allowedDomains[] | select(. == "github.com")] | length' "$INSTALL_SETTINGS")"
+assert_contains "merge: keeps the existing allow" "$(jq -c .permissions.allow "$INSTALL_SETTINGS")" "Bash(ls *)"
+assert_contains "merge: warns when ask exists" "$output" "permissions.ask"
+backup=$(install_field "$output" "  Backup")
+assert_eq "merge: the backup keeps the original content" "$original" "$(cat "$backup")"
 
-# 値が食い違うときは止める。
+# Stop when values conflict.
 install_home_reset 7
 mkdir -p "$INSTALL_HOME/.claude"
 printf '%s\n' '{"sandbox":{"enabled":false}}' > "$INSTALL_SETTINGS"
 output=$(install_run --os Linux 2>&1)
-assert_eq "食い違い: 終了コード 1" 1 "$?"
-assert_contains "食い違い: 項目を示す" "$output" "sandbox.enabled"
-assert_eq "食い違い: 設定を変更しない" '{"sandbox":{"enabled":false}}' "$(jq -c . "$INSTALL_SETTINGS")"
-if [ -e "$INSTALL_HOME/.claude/skills" ]; then fail "食い違い: ファイルも置かない"; else pass; fi
+assert_eq "value conflict: exit code 1" 1 "$?"
+assert_contains "value conflict: shows the setting" "$output" "sandbox.enabled"
+assert_eq "value conflict: does not change the settings" '{"sandbox":{"enabled":false}}' "$(jq -c . "$INSTALL_SETTINGS")"
+if [ -e "$INSTALL_HOME/.claude/skills" ]; then fail "value conflict: does not place files either"; else pass; fi
 
 install_home_reset 8
 mkdir -p "$INSTALL_HOME/.claude"
 printf '%s\n' '{"sandbox":{"credentials":{"files":[{"path":"~/.ssh","mode":"mask"}]}}}' > "$INSTALL_SETTINGS"
 output=$(install_run --os Linux 2>&1)
-assert_eq "食い違い: 認証情報の mode は終了コード 1" 1 "$?"
-assert_contains "食い違い: 認証情報のパスを示す" "$output" "~/.ssh"
+assert_eq "value conflict: exit code 1 for the mode of credentials" 1 "$?"
+assert_contains "value conflict: shows the path of the credentials" "$output" "~/.ssh"
 
-# 不正な設定。
+# Invalid settings.
 install_home_reset 9
 mkdir -p "$INSTALL_HOME/.claude"
 printf 'not json\n' > "$INSTALL_SETTINGS"
 install_run --os Linux >/dev/null 2>&1
-assert_eq "不正: JSON でなければ終了コード 1" 1 "$?"
-assert_eq "不正: 変更しない" "not json" "$(cat "$INSTALL_SETTINGS")"
+assert_eq "invalid: exit code 1 when not JSON" 1 "$?"
+assert_eq "invalid: does not change" "not json" "$(cat "$INSTALL_SETTINGS")"
 printf '[1]\n' > "$INSTALL_SETTINGS"
 install_run --os Linux >/dev/null 2>&1
-assert_eq "不正: オブジェクトでなければ終了コード 1" 1 "$?"
+assert_eq "invalid: exit code 1 when not an object" 1 "$?"
 
-# このツールが置いていないファイルは置き換えない。
+# Do not replace files that this tool did not place.
 install_home_reset 10
 mkdir -p "$INSTALL_HOME/.claude/skills/sandbox-allow"
 printf 'mine\n' > "$INSTALL_HOME/.claude/skills/sandbox-allow/SKILL.md"
 output=$(install_run --os Linux 2>&1)
-assert_eq "衝突: 終了コード 1" 1 "$?"
-assert_contains "衝突: 場所を示す" "$output" "skills/sandbox-allow"
-assert_eq "衝突: 既存のファイルを変更しない" mine "$(cat "$INSTALL_HOME/.claude/skills/sandbox-allow/SKILL.md")"
-if [ -e "$INSTALL_SETTINGS" ]; then fail "衝突: 設定も作らない"; else pass; fi
+assert_eq "conflict: exit code 1" 1 "$?"
+assert_contains "conflict: shows the place" "$output" "skills/sandbox-allow"
+assert_eq "conflict: does not change the existing file" mine "$(cat "$INSTALL_HOME/.claude/skills/sandbox-allow/SKILL.md")"
+if [ -e "$INSTALL_SETTINGS" ]; then fail "conflict: does not create the settings either"; else pass; fi
 
-# このツールが置いていない mcp-onboard も置き換えない。
+# Do not replace an mcp-onboard that this tool did not place either.
 install_home_reset 10b
 mkdir -p "$INSTALL_HOME/.claude/skills/mcp-onboard"
 printf 'mine\n' > "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md"
 output=$(install_run --os Linux 2>&1)
-assert_eq "衝突（mcp-onboard）: 終了コード 1" 1 "$?"
-assert_contains "衝突（mcp-onboard）: 場所を示す" "$output" "skills/mcp-onboard"
-assert_eq "衝突（mcp-onboard）: 既存のファイルを変更しない" mine "$(cat "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md")"
-if [ -e "$INSTALL_SETTINGS" ]; then fail "衝突（mcp-onboard）: 設定も作らない"; else pass; fi
+assert_eq "conflict (mcp-onboard): exit code 1" 1 "$?"
+assert_contains "conflict (mcp-onboard): shows the place" "$output" "skills/mcp-onboard"
+assert_eq "conflict (mcp-onboard): does not change the existing file" mine "$(cat "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md")"
+if [ -e "$INSTALL_SETTINGS" ]; then fail "conflict (mcp-onboard): does not create the settings either"; else pass; fi
 
-# シンボリックリンクの設定ファイル。
+# A settings file that is a symlink.
 install_home_reset 11
 mkdir -p "$INSTALL_HOME/.claude" "$INSTALL_HOME/dot"
 printf '{}\n' > "$INSTALL_HOME/dot/settings.json"
 ln -s "$INSTALL_HOME/dot/settings.json" "$INSTALL_SETTINGS"
 install_run --os Linux >/dev/null
-if [ -L "$INSTALL_SETTINGS" ]; then pass; else fail "リンク: シンボリックリンクを保つ"; fi
-assert_eq "リンク: 実体に書き込む" true "$(jq -r .sandbox.enabled "$INSTALL_HOME/dot/settings.json")"
+if [ -L "$INSTALL_SETTINGS" ]; then pass; else fail "symlink: keeps the symlink"; fi
+assert_eq "symlink: writes to the real path" true "$(jq -r .sandbox.enabled "$INSTALL_HOME/dot/settings.json")"
 
-# jq がないときは案内する。
+# Show guidance when jq is missing.
 install_home_reset 12
 mkdir -p "$INSTALL_WORK/bin"
 ln -s "$(command -v dirname)" "$INSTALL_WORK/bin/dirname"
 output=$(PATH="$INSTALL_WORK/bin" "$TEST_SHELL" install.sh --home "$INSTALL_HOME" 2>&1)
-assert_eq "jq なし: 終了コード 2" 2 "$?"
-assert_contains "jq なし: 案内する" "$output" "jq"
+assert_eq "no jq: exit code 2" 2 "$?"
+assert_contains "no jq: shows guidance" "$output" "jq"
 
-# 解除で mcp-onboard を除く。
+# Uninstall removes mcp-onboard.
 install_home_reset 13
 install_run --os Linux >/dev/null
 output=$(install_run --uninstall --dry-run)
-assert_contains "解除の dry-run: mcp-onboard を除くと示す" "$output" "would_delete: $INSTALL_HOME/.claude/skills/mcp-onboard"
-if [ -d "$INSTALL_HOME/.claude/skills/mcp-onboard" ]; then pass; else fail "解除の dry-run: mcp-onboard を残す"; fi
+assert_contains "uninstall dry-run: shows that mcp-onboard is removed" "$output" "  - skills/mcp-onboard"
+assert_contains "uninstall dry-run: shows all the removed values" "$output" "    - Bash(git rebase *)"
+if [ -d "$INSTALL_HOME/.claude/skills/mcp-onboard" ]; then pass; else fail "uninstall dry-run: keeps mcp-onboard"; fi
 output=$(install_run --uninstall)
-assert_eq "解除: 成功する" 0 "$?"
-assert_contains "解除: mcp-onboard を除いたと示す" "$output" "deleted: $INSTALL_HOME/.claude/skills/mcp-onboard"
-if [ -e "$INSTALL_HOME/.claude/skills/mcp-onboard" ]; then fail "解除: mcp-onboard を除く"; else pass; fi
-if [ -e "$INSTALL_HOME/.claude/skills/sandbox-allow" ]; then fail "解除: sandbox-allow も除く"; else pass; fi
+assert_eq "uninstall: succeeds" 0 "$?"
+assert_contains "uninstall: shows that mcp-onboard was removed" "$output" "  - skills/mcp-onboard"
+assert_contains "uninstall: shows the removed count" "$output" "  permissions.deny: $(jq '.permissions.deny | length' config/base.json) removed"
+if [ -e "$INSTALL_HOME/.claude/skills/mcp-onboard" ]; then fail "uninstall: removes mcp-onboard"; else pass; fi
+if [ -e "$INSTALL_HOME/.claude/skills/sandbox-allow" ]; then fail "uninstall: removes sandbox-allow too"; else pass; fi
 
-# 目印のない mcp-onboard は、解除でも残す。
+# Uninstall keeps an mcp-onboard without the marker.
 install_home_reset 14
 install_run --os Linux >/dev/null
 rm -f "$INSTALL_HOME/.claude/skills/mcp-onboard/.agent-airlock-managed"
+output=$(install_run --uninstall --dry-run 2>&1)
+assert_contains "uninstall dry-run: shows that mcp-onboard without the marker is kept" "$output" "skills/mcp-onboard was not installed by this tool, so it is kept"
+assert_not_contains "uninstall dry-run: does not show mcp-onboard without the marker as removed" "$output" "  - skills/mcp-onboard"
 output=$(install_run --uninstall 2>&1)
-assert_contains "解除: 目印のない mcp-onboard は残すと示す" "$output" "skills/mcp-onboard はこのツールが置いたものではないため、残します"
-if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "解除: 目印のない mcp-onboard を残す"; fi
+assert_contains "uninstall: shows that mcp-onboard without the marker is kept" "$output" "skills/mcp-onboard was not installed by this tool, so it is kept"
+if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "uninstall: keeps mcp-onboard without the marker"; fi
 
 rm -rf "$INSTALL_WORK"

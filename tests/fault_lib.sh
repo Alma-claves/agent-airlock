@@ -1,9 +1,9 @@
-# 判定の途中の失敗を起こすための道具。tests/run.sh から、テストより前に読み込まれる。
+# Tools that make failures happen in the middle of the checks. Loaded by tests/run.sh before the tests.
 #
-# 偽の道具（fault_tool）と、lib.sh の関数を包んだ写し（fault_scripts）は、呼び出しを $FAULT_STATE/count で
-# 数え、FAULT_FROM 回目から FAULT_TO 回目までを失敗させる。それ以外の呼び出しは本物に渡す。
-# 包んだ関数は、FAULT_MODE が empty なら、失敗させる呼び出しで何も出さずに成功を返す（出力の空を見ているかを
-# 確かめるため）。それ以外では、何も出さずに偽を返す。
+# The fake tools (fault_tool) and the copies with the functions of lib.sh wrapped (fault_scripts) count calls in
+# $FAULT_STATE/count, and make calls FAULT_FROM to FAULT_TO fail. Other calls are passed to the real ones.
+# If FAULT_MODE is empty, a wrapped function prints nothing and returns success on a call made to fail (to check
+# that the caller looks at an empty output). Otherwise, it prints nothing and returns false.
 
 FAULT_NEVER=1000000
 FAULT_WORK=$(mktemp -d "${TMPDIR:-/tmp}/fault.XXXXXX")
@@ -12,8 +12,8 @@ FAULT_STATE="$FAULT_WORK/state"
 mkdir -p "$FAULT_STATE"
 FAULT_MODE=fail
 
-# 第 1 引数のディレクトリに、第 2 引数の名前の偽の道具を置く。失敗させる呼び出しの終了コードは、FAULT_STATUS が
-# あればそれにし、なければ 1 にする。
+# Put a fake tool named by the second argument in the directory of the first argument. The exit code of a call
+# made to fail is FAULT_STATUS if it is set, and 1 otherwise.
 fault_tool() {
     fault_real=$(command -v "$2") || return 1
     printf '%s\n' '#!/bin/sh' \
@@ -26,8 +26,9 @@ fault_tool() {
     chmod +x "$1/$2"
 }
 
-# 第 1 引数のディレクトリに判定のスクリプトを写し、写した lib.sh の、第 2 引数の名前の関数を包む。
-# 関数がなければ偽を返す（使われなくなった関数を包んで、確かめたつもりにならないため）。
+# Copy the check scripts to the directory of the first argument, and wrap the function named by the second argument
+# in the copied lib.sh. Return false if there is no such function (so that wrapping a function no longer used does
+# not look like a check).
 fault_scripts() {
     mkdir -p "$1" && cp skills/sandbox-allow/scripts/*.sh "$1/" || return 1
     [ -n "${2:-}" ] || return 0
@@ -46,7 +47,8 @@ fault_scripts() {
         '}' >> "$1/lib.sh"
 }
 
-# FAULT_FROM（第 1 引数）回目から FAULT_TO（第 2 引数）回目までを失敗させて、第 3 引数より後のコマンドを実行する。
+# Run the command after the second argument, with calls FAULT_FROM (first argument) to FAULT_TO (second argument)
+# made to fail.
 fault_once() {
     printf '0\n' > "$FAULT_STATE/count"
     (
@@ -58,13 +60,14 @@ fault_once() {
     )
 }
 
-# 失敗させずに、引数のコマンドを実行する。
+# Run the command in the arguments without making anything fail.
 fault_none() {
     fault_once "$FAULT_NEVER" "$FAULT_NEVER" "$@"
 }
 
-# 第 1 引数の名前の lib.sh の関数を失敗させる方法を出す。出力を返す関数は、何も出さずに偽を返す場合（fail）と、
-# 何も出さずに真を返す場合（empty）の両方を試す。真偽だけを返す関数は fail だけを試す。
+# Print the ways to make the lib.sh function named by the first argument fail. For a function that prints output,
+# try both printing nothing and returning false (fail) and printing nothing and returning true (empty). For a
+# function that only returns true or false, try fail only.
 fault_modes_for() {
     case $1 in
         sa_lower | sa_normalize | sa_resolve | sa_trim | sa_backup) printf '%s' "fail empty" ;;
@@ -72,22 +75,23 @@ fault_modes_for() {
     esac
 }
 
-# 失敗させずに第 1 引数より後のコマンドを実行し、呼び出しの回数を出す。
+# Run the command in the arguments without making anything fail, and print the number of calls.
 fault_calls() {
     fault_none "$@" >/dev/null
     read -r fault_count < "$FAULT_STATE/count"
     printf '%s' "$fault_count"
 }
 
-# fault_sweep で、すべての n を試す呼び出しの数の上限（FAULT_ALL_MAX）。これより多いときは、初めと終わりの
-# FAULT_EDGE 回ずつと、その間の FAULT_MIDDLE 回を試す。多くなるのは保護対象の一覧のような繰り返しで、
-# 間の呼び出しは、初めの回と同じ箇所からの呼び出しである。上限より少ない呼び出しは、箇所ごとに違う処理で
-# あることが多いため、すべてを試す（以前は 16 回を超えると一部だけを試し、問いのフックの最後の箇所を見逃した）。
+# The largest number of calls for which fault_sweep tries every n (FAULT_ALL_MAX). Above it, try FAULT_EDGE calls
+# at the start and at the end, and FAULT_MIDDLE calls between them. Many calls come from loops such as the list of
+# protected paths, and the calls between come from the same place as the first ones. Fewer calls than the limit
+# often come from different code at each place, so try them all (it used to try only some above 16 calls, and
+# missed the last place in the prompt hook).
 FAULT_ALL_MAX=40
 FAULT_EDGE=6
 FAULT_MIDDLE=4
 
-# 第 1 引数の回数の呼び出しのうち、fault_sweep が試す n を 1 行に 1 つ出す。
+# Of the number of calls in the first argument, print the n that fault_sweep tries, one per line.
 fault_points() {
     if [ "$1" -le "$FAULT_ALL_MAX" ]; then
         fault_p=1
@@ -109,8 +113,8 @@ fault_points() {
     done
 }
 
-# 第 1 引数が、第 2 引数の「|」で区切った case のパターンのどれかに一致すれば真を返す。変数の中の「|」は、
-# case の区切りにならないため、1 つずつ比べる。
+# Return true if the first argument matches one of the case patterns separated by | in the second argument. A |
+# inside a variable does not separate case patterns, so compare them one by one.
 fault_matches() {
     fault_rest=$2
     while :; do
@@ -123,35 +127,61 @@ fault_matches() {
     done
 }
 
-# 第 1 引数は検査の名前、第 2 引数は出力が満たすべき case のパターン（「|」で区切って複数を書ける）、第 3 引数より後はコマンドである。
-# 失敗させずにコマンドを実行して呼び出しの回数 C を数え、C が 1 以上であることを確かめる。そのうえで
-# fault_points の n のそれぞれについて、n 回目だけを失敗させた場合と、n 回目から後をすべて失敗させた場合に
-# コマンドを実行し、出力がパターンに一致することを確かめる。n = 1 で後をすべて失敗させる場合が、
-# すべての呼び出しが失敗する場合である。
-# FAULT_FIRST_EXPECTED があれば、1 回目の呼び出しを失敗させる場合だけ、出力がそのパターンに一致することを確かめる。
-# 1 回目の呼び出しだけが、ほかと違う結果になる処理（入力を読む前の失敗で何も返さないなど）のためである。
+# The first argument is the name of the check, the second is the case pattern the output must match (several can
+# be written, separated by |), and the arguments after them are the command.
+# Run the command without making anything fail, count the calls C, and check that C is 1 or more. Then, for each n
+# of fault_points, run the command with only call n made to fail and with call n and all later calls made to fail,
+# and check that the output matches the pattern. With n = 1 and all later calls made to fail, every call fails.
+# If FAULT_FIRST_EXPECTED is set, the output must match that pattern instead, only when the first call is made to
+# fail. This is for code where only the first call gives a different result (such as returning nothing on a failure
+# before the input is read).
+# Run up to TEST_JOBS commands at the same time. The calls are counted in a separate directory (FAULT_STATE) for
+# each run. A command that rewrites files uses only files under FAULT_STATE.
 fault_sweep() {
     fault_label=$1
     fault_expected=$2
     shift 2
     fault_total=$(fault_calls "$@")
     if [ "${fault_total:-0}" -lt 1 ]; then
-        fail "$fault_label" "失敗させる呼び出しが 1 回もない"
+        fail "$fault_label" "no call to make fail"
         return
     fi
+    fault_dir=$(mktemp -d "$FAULT_WORK/sweep.XXXXXX") || { fail "$fault_label" "cannot create the work directory"; return; }
+    fault_list=$(fault_points "$fault_total")
+    fault_running=0
+    for fault_i in $fault_list; do
+        for fault_to in "$fault_i" "$FAULT_NEVER"; do
+            (
+                FAULT_STATE="$fault_dir/$fault_i-$fault_to"
+                mkdir "$FAULT_STATE" || exit 1
+                fault_once "$fault_i" "$fault_to" "$@" > "$FAULT_STATE/output"
+                : > "$FAULT_STATE/done"
+            ) &
+            fault_running=$((fault_running + 1))
+            if [ "$fault_running" -ge "$TEST_JOBS" ]; then
+                wait
+                fault_running=0
+            fi
+        done
+    done
+    wait
     fault_bad=""
     fault_tried=0
-    for fault_i in $(fault_points "$fault_total"); do
+    for fault_i in $fault_list; do
         fault_tried=$((fault_tried + 1))
         fault_want=$fault_expected
         if [ "$fault_i" -eq 1 ] && [ -n "${FAULT_FIRST_EXPECTED:-}" ]; then
             fault_want=$FAULT_FIRST_EXPECTED
         fi
         for fault_to in "$fault_i" "$FAULT_NEVER"; do
-            fault_out=$(fault_once "$fault_i" "$fault_to" "$@")
+            if [ -f "$fault_dir/$fault_i-$fault_to/done" ]; then
+                fault_out=$(cat "$fault_dir/$fault_i-$fault_to/output")
+            else
+                fault_out="(the run stopped before the end)"
+            fi
             fault_matches "$fault_out" "$fault_want" || fault_bad="$fault_bad [$fault_i..$fault_to: $fault_out]"
         done
     done
-    # 呼び出しが多いときは一部の n だけを試すため、試した n の数も名前に示す。
-    assert_empty "${fault_label}（呼び出し $fault_total 回のうち ${fault_tried} 点）" "$fault_bad"
+    # With many calls, only some n are tried, so the name also shows how many n were tried.
+    assert_empty "${fault_label} (${fault_tried} points of $fault_total calls)" "$fault_bad"
 }

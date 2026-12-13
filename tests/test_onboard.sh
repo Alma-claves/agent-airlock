@@ -1,10 +1,10 @@
-# skills/mcp-onboard/scripts/apply-list.sh を一時的な HOME で検査する。実際の ~/.claude は変更しない。
-# tests/run.sh から読み込まれる。
+# Test skills/mcp-onboard/scripts/apply-list.sh with a temporary HOME. The real ~/.claude is not changed.
+# tests/run.sh loads this file.
 
 ONBOARD_WORK=$(mktemp -d "${TMPDIR:-/tmp}/onboard-test.XXXXXX")
 ONBOARD_SCRIPT=skills/mcp-onboard/scripts/apply-list.sh
 
-# 第 1 引数の JSON で、一時的な HOME の設定を作り直す。
+# Create the settings of the temporary HOME again from the JSON in the first argument.
 onboard_reset() {
     ONBOARD_HOME="$ONBOARD_WORK/home$2"
     ONBOARD_SETTINGS="$ONBOARD_HOME/.claude/settings.json"
@@ -14,12 +14,12 @@ onboard_reset() {
 }
 
 onboard_run() {
-    # 記録の場所は、ほかのテストが残した SANDBOX_ALLOW_LOG によらず、一時的な HOME の下にする。
+    # Put the log under the temporary HOME, whatever SANDBOX_ALLOW_LOG another test left.
     SANDBOX_ALLOW_LOG="$ONBOARD_HOME/.claude/sandbox-allow.log" \
         "$TEST_SHELL" "$ONBOARD_SCRIPT" "$ONBOARD_LIST" --server example --home "$ONBOARD_HOME" "$@"
 }
 
-# 一覧の検査値（SHA-256 の 16 進）を、スクリプトとは別に求める。
+# Compute the checksum of the list (SHA-256 in hex) separately from the script.
 onboard_sum() {
     if command -v shasum >/dev/null 2>&1; then
         shasum -a 256 < "$ONBOARD_LIST" | awk '{ print $1 }'
@@ -28,7 +28,7 @@ onboard_sum() {
     fi
 }
 
-# 今の一覧の検査値を --expect に渡して書き込む。
+# Write with the checksum of the current list passed to --expect.
 onboard_apply() {
     onboard_run --apply --expect "$(onboard_sum)" "$@"
 }
@@ -41,7 +41,7 @@ onboard_deny() {
     jq -c '.permissions.deny // []' "$ONBOARD_SETTINGS"
 }
 
-# 既定では書き込まない。
+# By default, nothing is written.
 onboard_reset '{}' 1
 cat > "$ONBOARD_LIST" <<'LIST'
 # mcp-onboard: proposed split for server example
@@ -53,101 +53,101 @@ mcpdeny	mcp__example__create_item
 LIST
 before=$(cat "$ONBOARD_SETTINGS")
 output=$(onboard_run 2>&1)
-assert_eq "既定: 終了コード 0" 0 "$?"
-assert_eq "既定: 設定を変えない" "$before" "$(cat "$ONBOARD_SETTINGS")"
-assert_contains "既定: 書き込まないことを示す" "$output" "written: no (dry run)"
-assert_contains "既定: mcpallow の行を書き込む予定と示す" "$output" "3 mcpallow mcp__example__get_item: 書き込む"
-assert_contains "既定: mcpdeny の行を書き込む予定と示す" "$output" "6 mcpdeny mcp__example__create_item: 書き込む"
-if [ -e "$ONBOARD_HOME/.claude/sandbox-allow.log" ]; then fail "既定: 記録しない"; else pass; fi
-assert_contains "既定: 最後に一覧の検査値を示す" "$output" "expect: $(onboard_sum)"
-assert_eq "既定: 検査値は SHA-256 の 16 進 64 文字" 64 "$(printf '%s\n' "$output" | sed -n 's/^expect: //p' | tr -d '\n' | wc -c | tr -d ' ')"
-# 書き込みに使う行をすべて示してから、最後の行に検査値を示す。
-assert_contains "既定: 書き込みに使う行をすべて示してから検査値を示す" "$output" "entries:
-  3 行目 mcpallow mcp__example__get_item
-  6 行目 mcpdeny mcp__example__create_item
+assert_eq "default: exit code 0" 0 "$?"
+assert_eq "default: does not change the settings" "$before" "$(cat "$ONBOARD_SETTINGS")"
+assert_contains "default: shows that nothing is written" "$output" "written: no (dry run)"
+assert_contains "default: shows that the mcpallow line will be written" "$output" "3 mcpallow mcp__example__get_item: will be written"
+assert_contains "default: shows that the mcpdeny line will be written" "$output" "6 mcpdeny mcp__example__create_item: will be written"
+if [ -e "$ONBOARD_HOME/.claude/sandbox-allow.log" ]; then fail "default: does not write the log"; else pass; fi
+assert_contains "default: shows the checksum of the list at the end" "$output" "expect: $(onboard_sum)"
+assert_eq "default: the checksum is SHA-256 in 64 hex characters" 64 "$(printf '%s\n' "$output" | sed -n 's/^expect: //p' | tr -d '\n' | wc -c | tr -d ' ')"
+# Show all lines used for writing, then show the checksum on the last line.
+assert_contains "default: shows all lines used for writing, then the checksum" "$output" "entries:
+  line 3 mcpallow mcp__example__get_item
+  line 6 mcpdeny mcp__example__create_item
 expect: $(onboard_sum)"
-assert_eq "既定: 検査値が最後の行である" "expect: $(onboard_sum)" "$(printf '%s\n' "$output" | tail -n 1)"
+assert_eq "default: the checksum is the last line" "expect: $(onboard_sum)" "$(printf '%s\n' "$output" | tail -n 1)"
 output=$(onboard_run --dry-run 2>&1)
-assert_eq "--dry-run: 設定を変えない" "$before" "$(cat "$ONBOARD_SETTINGS")"
+assert_eq "--dry-run: does not change the settings" "$before" "$(cat "$ONBOARD_SETTINGS")"
 
-# --expect のない --apply は、何も書き込まずに止める。
+# --apply without --expect stops without writing anything.
 output=$(onboard_run --apply 2>&1)
-assert_eq "--expect なし: 終了コード 2" 2 "$?"
-assert_contains "--expect なし: 理由を示す" "$output" "--apply には --expect が要る"
-assert_eq "--expect なし: 設定を変えない" "$before" "$(cat "$ONBOARD_SETTINGS")"
+assert_eq "no --expect: exit code 2" 2 "$?"
+assert_contains "no --expect: shows the reason" "$output" "--apply needs --expect"
+assert_eq "no --expect: does not change the settings" "$before" "$(cat "$ONBOARD_SETTINGS")"
 
-# 確かめたあとに一覧が変わったら、--apply は何も書き込まずに止める。足す行は、重複しない有効な行にする
-# （照合のほかの理由で止まらないようにし、照合を外すと書き込まれて落ちる形にする）。
+# If the list changed after it was checked, --apply stops without writing anything. The added line is a valid line
+# that is not a duplicate (so that no other reason stops it, and the test fails if the match check is removed).
 old_sum=$(onboard_sum)
 cp "$ONBOARD_LIST" "$ONBOARD_WORK/list1.orig"
 printf 'mcpdeny mcp__example__delete_item\n' >> "$ONBOARD_LIST"
 output=$(onboard_run --apply --expect "$old_sum" 2>&1)
-assert_eq "--expect の不一致: 終了コード 1" 1 "$?"
-assert_contains "--expect の不一致: 理由を示す" "$output" "--expect の値（${old_sum}）と合わない"
-assert_contains "--expect の不一致: 書き込んでいないと示す" "$output" "written: no"
-assert_eq "--expect の不一致: 設定を変えない" "$before" "$(cat "$ONBOARD_SETTINGS")"
-if [ -e "$ONBOARD_HOME/.claude/sandbox-allow.log" ]; then fail "--expect の不一致: 記録しない"; else pass; fi
+assert_eq "--expect mismatch: exit code 1" 1 "$?"
+assert_contains "--expect mismatch: shows the reason" "$output" "does not match --expect (${old_sum})"
+assert_contains "--expect mismatch: shows that nothing was written" "$output" "written: no"
+assert_eq "--expect mismatch: does not change the settings" "$before" "$(cat "$ONBOARD_SETTINGS")"
+if [ -e "$ONBOARD_HOME/.claude/sandbox-allow.log" ]; then fail "--expect mismatch: does not write the log"; else pass; fi
 cp "$ONBOARD_WORK/list1.orig" "$ONBOARD_LIST"
 
-# --apply で mcpallow と mcpdeny を書き込む。
+# --apply writes mcpallow and mcpdeny.
 output=$(onboard_apply 2>&1)
-assert_eq "--apply: 終了コード 0" 0 "$?"
-assert_eq "--apply: mcpallow を allow に書き込む" '["mcp__example__get_item"]' "$(onboard_allow)"
-assert_eq "--apply: mcpdeny を deny に書き込む" '["mcp__example__create_item"]' "$(onboard_deny)"
-assert_contains "--apply: 書き込んだと示す" "$output" "written: yes"
-assert_contains "--apply: 既定の使い道を記録する" "$(cat "$ONBOARD_HOME/.claude/sandbox-allow.log")" "mcp-onboard の一覧で許可と拒否を設定した"
-if ls "$ONBOARD_HOME/.claude/" | grep -q 'settings.json.bak'; then pass; else fail "--apply: allow.sh add のバックアップを作る"; fi
+assert_eq "--apply: exit code 0" 0 "$?"
+assert_eq "--apply: writes mcpallow to allow" '["mcp__example__get_item"]' "$(onboard_allow)"
+assert_eq "--apply: writes mcpdeny to deny" '["mcp__example__create_item"]' "$(onboard_deny)"
+assert_contains "--apply: shows that it was written" "$output" "written: yes"
+assert_contains "--apply: logs the default reason" "$(cat "$ONBOARD_HOME/.claude/sandbox-allow.log")" "set from an mcp-onboard list"
+if ls "$ONBOARD_HOME/.claude/" | grep -q 'settings.json.bak'; then pass; else fail "--apply: allow.sh add makes a backup"; fi
 
-# やり直しても重複しない。
+# Running again does not add duplicates.
 output=$(onboard_apply 2>&1)
-assert_eq "再実行: 終了コード 0" 0 "$?"
-assert_contains "再実行: すでにあると示す" "$output" "mcp__example__get_item: すでにある"
-assert_eq "再実行: allow が増えない" '["mcp__example__get_item"]' "$(onboard_allow)"
+assert_eq "run again: exit code 0" 0 "$?"
+assert_contains "run again: shows that it is already present" "$output" "mcp__example__get_item: already present"
+assert_eq "run again: allow does not grow" '["mcp__example__get_item"]' "$(onboard_allow)"
 
-# --reason を allow.sh に渡す。
+# --reason is passed to allow.sh.
 onboard_reset '{}' 2
 printf 'mcpdeny mcp__example__delete_item\n' > "$ONBOARD_LIST"
-onboard_apply --reason "チケットの削除" >/dev/null 2>&1
-assert_contains "--reason: 使い道を記録する" "$(cat "$ONBOARD_HOME/.claude/sandbox-allow.log")" "チケットの削除"
+onboard_apply --reason "delete tickets" >/dev/null 2>&1
+assert_contains "--reason: logs the reason" "$(cat "$ONBOARD_HOME/.claude/sandbox-allow.log")" "delete tickets"
 
-# 末尾に改行のない最後の行も読む。
+# A last line without a newline at the end is also read.
 onboard_reset '{}' 2b
 printf 'mcpallow mcp__example__get_item\nmcpdeny mcp__example__a' > "$ONBOARD_LIST"
 output=$(onboard_apply 2>&1)
-assert_eq "末尾の改行なし: 終了コード 0" 0 "$?"
-assert_eq "末尾の改行なし: 最後の行を deny に書き込む" '["mcp__example__a"]' "$(onboard_deny)"
+assert_eq "no final newline: exit code 0" 0 "$?"
+assert_eq "no final newline: writes the last line to deny" '["mcp__example__a"]' "$(onboard_deny)"
 
-# ほかのサーバーの行は、受け付けない行として、どの行も書き込まない。
+# A line of another server is not accepted, and no line is written.
 onboard_reset '{}' 2c
 before=$(cat "$ONBOARD_SETTINGS")
 printf 'mcpdeny mcp__example__create_item\nmcpallow mcp__other__get_item\n' > "$ONBOARD_LIST"
 output=$(onboard_apply 2>&1)
-assert_eq "ほかのサーバー: 終了コード 1" 1 "$?"
-assert_contains "ほかのサーバー: 理由を示す" "$output" "invalid: 2 行目: mcp__other__get_item はサーバー other のツールでない"
-assert_eq "ほかのサーバー: どの行も書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
-# 名前の前方が --server と一致するだけのサーバー（examplex）も、ほかのサーバーとして扱う。
+assert_eq "other server: exit code 1" 1 "$?"
+assert_contains "other server: shows the reason" "$output" "invalid: line 2: mcp__other__get_item is a tool of server other"
+assert_eq "other server: writes no line" "$before" "$(cat "$ONBOARD_SETTINGS")"
+# A server whose name only starts with the --server name (examplex) is also treated as another server.
 printf 'mcpdeny mcp__examplex__get_item\n' > "$ONBOARD_LIST"
 output=$(onboard_apply 2>&1)
-assert_contains "ほかのサーバー（前方が一致する名前）: 受け付けない" "$output" "サーバー examplex のツールでない"
-assert_eq "ほかのサーバー（前方が一致する名前）: 書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
+assert_contains "other server (name with the same start): not accepted" "$output" "is a tool of server examplex"
+assert_eq "other server (name with the same start): does not write" "$before" "$(cat "$ONBOARD_SETTINGS")"
 
-# --server は必須で、名前の形を確かめる。
+# --server is required, and the form of the name is checked.
 output=$(SANDBOX_ALLOW_LOG="$ONBOARD_HOME/.claude/sandbox-allow.log" "$TEST_SHELL" "$ONBOARD_SCRIPT" "$ONBOARD_LIST" --home "$ONBOARD_HOME" 2>&1)
-assert_eq "--server なし: 終了コード 2" 2 "$?"
-assert_contains "--server なし: 理由を示す" "$output" "--server でサーバーの名前を指定する"
+assert_eq "no --server: exit code 2" 2 "$?"
+assert_contains "no --server: shows the reason" "$output" "name the server with --server"
 for bad_server in 'a__b' 'ex ample' 'ex*'; do
     "$TEST_SHELL" "$ONBOARD_SCRIPT" "$ONBOARD_LIST" --server "$bad_server" --home "$ONBOARD_HOME" >/dev/null 2>&1
-    assert_eq "--server の形（${bad_server}）: 終了コード 2" 2 "$?"
+    assert_eq "--server form (${bad_server}): exit code 2" 2 "$?"
 done
-assert_eq "--server の誤り: 書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
+assert_eq "bad --server: does not write" "$before" "$(cat "$ONBOARD_SETTINGS")"
 
-# SA_SHELL は /bin/sh か /bin/dash だけを受け付ける。
+# SA_SHELL accepts only /bin/sh or /bin/dash.
 printf 'mcpdeny mcp__example__create_item\n' > "$ONBOARD_LIST"
 output=$(SA_SHELL=/bin/bash onboard_apply 2>&1)
-assert_eq "SA_SHELL の検証: 終了コード 2" 2 "$?"
-assert_contains "SA_SHELL の検証: 理由を示す" "$output" "SA_SHELL は /bin/sh か /bin/dash だけを受け付ける"
-assert_eq "SA_SHELL の検証: 書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
-# 許可する /bin/sh と /bin/dash は、どちらでも --apply が通る（/bin/dash がない環境では飛ばす）。
+assert_eq "SA_SHELL check: exit code 2" 2 "$?"
+assert_contains "SA_SHELL check: shows the reason" "$output" "SA_SHELL must be /bin/sh or /bin/dash"
+assert_eq "SA_SHELL check: does not write" "$before" "$(cat "$ONBOARD_SETTINGS")"
+# --apply works with both allowed shells, /bin/sh and /bin/dash (skipped where /bin/dash does not exist).
 for allowed_shell in /bin/sh /bin/dash; do
     if [ ! -x "$allowed_shell" ]; then
         pass
@@ -156,11 +156,11 @@ for allowed_shell in /bin/sh /bin/dash; do
     onboard_reset '{}' "sa${allowed_shell##*/}"
     printf 'mcpdeny mcp__example__create_item\n' > "$ONBOARD_LIST"
     output=$(SA_SHELL=$allowed_shell onboard_apply 2>&1)
-    assert_eq "SA_SHELL=${allowed_shell}: 終了コード 0" 0 "$?"
-    assert_eq "SA_SHELL=${allowed_shell}: 書き込む" '["mcp__example__create_item"]' "$(onboard_deny)"
+    assert_eq "SA_SHELL=${allowed_shell}: exit code 0" 0 "$?"
+    assert_eq "SA_SHELL=${allowed_shell}: writes" '["mcp__example__create_item"]' "$(onboard_deny)"
 done
 
-# 検査値の道具（shasum と sha256sum）がどちらもなければ、何も書き込まずに止める。
+# If neither checksum tool (shasum or sha256sum) exists, stop without writing anything.
 onboard_reset '{}' nosha
 before=$(cat "$ONBOARD_SETTINGS")
 printf 'mcpdeny mcp__example__create_item\n' > "$ONBOARD_LIST"
@@ -171,76 +171,76 @@ done
 output=$(PATH="$ONBOARD_WORK/nosha-bin" SANDBOX_ALLOW_LOG="$ONBOARD_HOME/.claude/sandbox-allow.log" \
     "$TEST_SHELL" "$ONBOARD_SCRIPT" "$ONBOARD_LIST" --server example --home "$ONBOARD_HOME" \
     --apply --expect 0000000000000000000000000000000000000000000000000000000000000000 2>&1)
-assert_eq "検査値の道具なし: 終了コード 2" 2 "$?"
-assert_contains "検査値の道具なし: 理由を示す" "$output" "shasum も sha256sum も見つからない"
-assert_eq "検査値の道具なし: 書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
+assert_eq "no checksum tool: exit code 2" 2 "$?"
+assert_contains "no checksum tool: shows the reason" "$output" "neither shasum nor sha256sum was found"
+assert_eq "no checksum tool: does not write" "$before" "$(cat "$ONBOARD_SETTINGS")"
 
-# 説明の行と空の行にも文字の検査をかけ、外れていれば、どの行も書き込まない。
+# Comment lines and blank lines also get the character check. If one fails it, no line is written.
 onboard_reset '{}' comment
 before=$(cat "$ONBOARD_SETTINGS")
 for bad_line in '# ctrl \001 here' '# 説明' ' \r'; do
     printf "mcpdeny mcp__example__create_item\n${bad_line}\nmcpdeny mcp__example__delete_item\n" > "$ONBOARD_LIST"
     output=$(onboard_apply 2>&1)
-    assert_eq "説明の行の文字（${bad_line}）: 終了コード 1" 1 "$?"
-    assert_contains "説明の行の文字（${bad_line}）: 理由を示す" "$output" "invalid: 2 行目: 制御文字か ASCII 以外の文字がある"
-    assert_eq "説明の行の文字（${bad_line}）: どの行も書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
+    assert_eq "comment line characters (${bad_line}): exit code 1" 1 "$?"
+    assert_contains "comment line characters (${bad_line}): shows the reason" "$output" "invalid: line 2: has a control character or a non-ASCII character"
+    assert_eq "comment line characters (${bad_line}): writes no line" "$before" "$(cat "$ONBOARD_SETTINGS")"
 done
 
-# 形の正しくない行があれば、どの行も書き込まない。
+# If a line has a wrong form, no line is written.
 onboard_reset '{}' 3
 before=$(cat "$ONBOARD_SETTINGS")
 while IFS='|' read -r label line expected; do
     [ -n "$label" ] || continue
     printf 'mcpallow mcp__example__get_item\n%s\nmcpdeny mcp__example__create_item\n' "$line" > "$ONBOARD_LIST"
     output=$(onboard_apply 2>&1)
-    assert_eq "形の誤り（${label}）: 終了コード 1" 1 "$?"
-    assert_eq "形の誤り（${label}）: どの行も書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
-    assert_contains "形の誤り（${label}）: 行を示す" "$output" "invalid: 2 行目: "
-    assert_contains "形の誤り（${label}）: 理由を示す" "$output" "$expected"
-    assert_contains "形の誤り（${label}）: 書き込んでいないと示す" "$output" "written: no"
+    assert_eq "wrong form (${label}): exit code 1" 1 "$?"
+    assert_eq "wrong form (${label}): writes no line" "$before" "$(cat "$ONBOARD_SETTINGS")"
+    assert_contains "wrong form (${label}): shows the line" "$output" "invalid: line 2: "
+    assert_contains "wrong form (${label}): shows the reason" "$output" "$expected"
+    assert_contains "wrong form (${label}): shows that nothing was written" "$output" "written: no"
 done <<'LIST'
-欄が 1 つ|mcpallow|2 つの欄でない
-欄が 3 つ|mcpallow mcp__example__get_item extra|2 つの欄でない
-サーバーだけ|mcpdeny mcp__example|完全な名前
-ツールが空|mcpdeny mcp__example__|完全な名前
-mcp__ がない|mcpdeny example__get_item|完全な名前
-名前の途中のワイルドカード|mcpdeny mcp__example__get*|完全な名前
-括弧|mcpdeny mcp__example__get(x)|完全な名前
-ASCII 以外|mcpdeny mcp__example__取得|制御文字か ASCII 以外
-重複|mcpdeny mcp__example__get_item|ほかの行にもある
-字下げした説明|  # note line|2 つの欄でない
+one field|mcpallow|not two fields
+three fields|mcpallow mcp__example__get_item extra|not two fields
+server only|mcpdeny mcp__example|not a full name
+empty tool|mcpdeny mcp__example__|not a full name
+no mcp__|mcpdeny example__get_item|not a full name
+wildcard inside the name|mcpdeny mcp__example__get*|not a full name
+parentheses|mcpdeny mcp__example__get(x)|not a full name
+non-ASCII|mcpdeny mcp__example__取得|has a control character or a non-ASCII
+duplicate|mcpdeny mcp__example__get_item|appears on another line
+indented comment|  # note line|not two fields
 LIST
 
 printf 'mcpallow mcp__example__get_item\nmcpdeny mcp__example__a\001b\n' > "$ONBOARD_LIST"
 output=$(onboard_apply 2>&1)
-assert_eq "形の誤り（制御文字）: 終了コード 1" 1 "$?"
-assert_eq "形の誤り（制御文字）: どの行も書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
+assert_eq "wrong form (control character): exit code 1" 1 "$?"
+assert_eq "wrong form (control character): writes no line" "$before" "$(cat "$ONBOARD_SETTINGS")"
 
-# mcpserver、ほかの種類、mcp__<サーバー>__* の行は書き込まない。
+# Lines of mcpserver, other kinds, and mcp__<server>__* are not written.
 while IFS='|' read -r label line expected; do
     [ -n "$label" ] || continue
     printf 'mcpdeny mcp__example__create_item\n%s\n' "$line" > "$ONBOARD_LIST"
     output=$(onboard_apply 2>&1)
-    assert_eq "受け付けない行（${label}）: 終了コード 1" 1 "$?"
-    assert_eq "受け付けない行（${label}）: どの行も書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
-    assert_contains "受け付けない行（${label}）: 理由を示す" "$output" "invalid: 2 行目: $expected"
+    assert_eq "line not accepted (${label}): exit code 1" 1 "$?"
+    assert_eq "line not accepted (${label}): writes no line" "$before" "$(cat "$ONBOARD_SETTINGS")"
+    assert_contains "line not accepted (${label}): shows the reason" "$output" "invalid: line 2: $expected"
 done <<'LIST'
-mcpserver|mcpserver https://mcp.example.com/mcp|mcpserver は扱わない
-ほかの種類 domain|domain example.com|種類 domain は扱わない
-ほかの種類 exclude|exclude gh|種類 exclude は扱わない
-サーバー単位の allow|mcpallow mcp__example__*|サーバー単位の mcp__example__* は扱わない
-サーバー単位の deny|mcpdeny mcp__example__*|サーバー単位の mcp__example__* は扱わない
+mcpserver|mcpserver https://mcp.example.com/mcp|mcpserver is not accepted
+other kind domain|domain example.com|kind domain is not accepted
+other kind exclude|exclude gh|kind exclude is not accepted
+whole-server allow|mcpallow mcp__example__*|whole-server entry mcp__example__* is not accepted
+whole-server deny|mcpdeny mcp__example__*|whole-server entry mcp__example__* is not accepted
 LIST
 
-# 受け付ける行がない一覧は止める。
+# A list with no accepted line stops.
 printf '# comments only\n\n' > "$ONBOARD_LIST"
 output=$(onboard_apply 2>&1)
-assert_eq "空の一覧: 終了コード 1" 1 "$?"
-assert_contains "空の一覧: 理由を示す" "$output" "一覧に mcpallow か mcpdeny の行がない"
-assert_eq "空の一覧: 書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
-if [ -e "$ONBOARD_HOME/.claude/sandbox-allow.log" ]; then fail "空の一覧: 記録しない"; else pass; fi
+assert_eq "empty list: exit code 1" 1 "$?"
+assert_contains "empty list: shows the reason" "$output" "the list has no mcpallow or mcpdeny line"
+assert_eq "empty list: does not write" "$before" "$(cat "$ONBOARD_SETTINGS")"
+if [ -e "$ONBOARD_HOME/.claude/sandbox-allow.log" ]; then fail "empty list: does not write the log"; else pass; fi
 
-# allow.sh が refuse にした行は書き込まず、ほかの行を書き込み、終わりに一覧で示す。
+# A line that allow.sh refuses is not written. The other lines are written, and the refused lines are listed at the end.
 onboard_reset '{"permissions":{"deny":["mcp__example__update_item"]}}' 4
 cat > "$ONBOARD_LIST" <<'LIST'
 mcpallow mcp__example__update_item
@@ -248,92 +248,92 @@ mcpallow mcp__example__get_item
 mcpdeny mcp__example__create_item
 LIST
 output=$(onboard_run 2>&1)
-assert_eq "refuse（既定）: 終了コード 1" 1 "$?"
-assert_contains "refuse（既定）: refuse の行を一覧で示す" "$output" "1 行目 mcpallow mcp__example__update_item: 同じ名前が permissions.deny にある"
-assert_eq "refuse（既定）: 書き込まない" '[]' "$(onboard_allow)"
+assert_eq "refuse (default): exit code 1" 1 "$?"
+assert_contains "refuse (default): lists the refused lines" "$output" "line 1 mcpallow mcp__example__update_item: The same name is already in permissions.deny"
+assert_eq "refuse (default): does not write" '[]' "$(onboard_allow)"
 output=$(onboard_apply 2>&1)
-assert_eq "refuse: 終了コード 1" 1 "$?"
-assert_contains "refuse: その行を飛ばしたと示す" "$output" "1 mcpallow mcp__example__update_item: refuse（書き込まない）"
-assert_contains "refuse: 終わりに一覧で示す" "$output" "refused:
-  1 行目 mcpallow mcp__example__update_item"
-assert_contains "refuse: 一部だけ書き込んだと示す" "$output" "written: partial"
-assert_eq "refuse: refuse の行を allow に書き込まない" '["mcp__example__get_item"]' "$(onboard_allow)"
-assert_eq "refuse: ほかの行は書き込む" '["mcp__example__update_item","mcp__example__create_item"]' "$(onboard_deny)"
+assert_eq "refuse: exit code 1" 1 "$?"
+assert_contains "refuse: shows that the line was skipped" "$output" "1 mcpallow mcp__example__update_item: refuse (not written)"
+assert_contains "refuse: lists them at the end" "$output" "refused:
+  line 1 mcpallow mcp__example__update_item"
+assert_contains "refuse: shows that only part was written" "$output" "written: partial"
+assert_eq "refuse: does not write the refused line to allow" '["mcp__example__get_item"]' "$(onboard_allow)"
+assert_eq "refuse: writes the other lines" '["mcp__example__update_item","mcp__example__create_item"]' "$(onboard_deny)"
 
-# allow.sh が失敗したら、残りの行で allow.sh を呼ばずに止める。permissions.allow が配列でない設定では、
-# 1 行目の mcpallow だけが失敗し（refuse ではない終了コード 1）、2 行目の mcpdeny は呼ばれれば書き込める。
-# このため、2 行目が書き込まれず、2 行目の結果の行も出ないことで、2 行目を呼んでいないことを確かめる。
+# If allow.sh fails, stop without calling allow.sh for the remaining lines. With settings where permissions.allow is
+# not an array, only the mcpallow on line 1 fails (exit code 1, not refuse), and the mcpdeny on line 2 could be written
+# if it were called. So the test checks that line 2 was not called: line 2 is not written and has no result line.
 onboard_reset '{"permissions":{"allow":"x"}}' 5
 before=$(cat "$ONBOARD_SETTINGS")
 printf 'mcpallow mcp__example__get_item\nmcpdeny mcp__example__create_item\n' > "$ONBOARD_LIST"
 output=$(onboard_apply 2>&1)
-assert_eq "allow.sh の失敗: 終了コード 1" 1 "$?"
-assert_contains "allow.sh の失敗: 1 行目の失敗を示す" "$output" "line: 1 mcpallow mcp__example__get_item: 失敗"
-assert_contains "allow.sh の失敗: 止めたことを示す" "$output" "残りの行は書き込んでいない"
-assert_not_contains "allow.sh の失敗: 2 行目で allow.sh を呼ばない" "$output" "line: 2 "
-assert_eq "allow.sh の失敗: 2 行目を deny に書き込まない" "$before" "$(cat "$ONBOARD_SETTINGS")"
+assert_eq "allow.sh failure: exit code 1" 1 "$?"
+assert_contains "allow.sh failure: shows the failure on line 1" "$output" "line: 1 mcpallow mcp__example__get_item: failed"
+assert_contains "allow.sh failure: shows that it stopped" "$output" "the remaining lines were not written"
+assert_not_contains "allow.sh failure: does not call allow.sh for line 2" "$output" "line: 2 "
+assert_eq "allow.sh failure: does not write line 2 to deny" "$before" "$(cat "$ONBOARD_SETTINGS")"
 
-# 使い方の誤り。
+# Usage errors.
 "$TEST_SHELL" "$ONBOARD_SCRIPT" >/dev/null 2>&1
-assert_eq "使い方: 一覧がなければ終了コード 2" 2 "$?"
+assert_eq "usage: exit code 2 without a list" 2 "$?"
 "$TEST_SHELL" "$ONBOARD_SCRIPT" "$ONBOARD_WORK/nosuch" --server example >/dev/null 2>&1
-assert_eq "使い方: 読めない一覧は終了コード 2" 2 "$?"
+assert_eq "usage: exit code 2 for a list that cannot be read" 2 "$?"
 onboard_run --yes >/dev/null 2>&1
-assert_eq "使い方: 不明なオプションは終了コード 2" 2 "$?"
+assert_eq "usage: exit code 2 for an unknown option" 2 "$?"
 onboard_run "$ONBOARD_LIST" >/dev/null 2>&1
-assert_eq "使い方: 一覧を 2 つ指定すると終了コード 2" 2 "$?"
+assert_eq "usage: exit code 2 for two lists" 2 "$?"
 output=$("$TEST_SHELL" "$ONBOARD_SCRIPT" 2>&1)
-assert_contains "使い方: 誤りのときの使い方に --server と --expect を示す" "$output" "LIST --server NAME [--dry-run | --apply --expect SHA256]"
+assert_contains "usage: the usage shown on an error has --server and --expect" "$output" "LIST --server NAME [--dry-run | --apply --expect SHA256]"
 
-# bash 3.2 は、変数の名前の直後の ASCII 以外のバイトを名前の一部として読む（test_allow.sh と同じ検査）。
-assert_empty "apply-list.sh: 変数の直後に ASCII 以外の文字を置かない" \
+# bash 3.2 reads a non-ASCII byte right after a variable name as part of the name (the same check as test_allow.sh).
+assert_empty "apply-list.sh: no non-ASCII character right after a variable" \
     "$(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~]' "$ONBOARD_SCRIPT" | LC_ALL=C grep -vE '^[0-9]+:[[:space:]]*#')"
 
-# スキルの文書。
+# The skill document.
 ONBOARD_SKILL=$(cat skills/mcp-onboard/SKILL.md)
-for stage in "段階 1: 信頼のレビュー" "段階 2: 追加と認証" "段階 3: 許可と拒否の一覧" "段階 4: まとめて書き込み" "段階 5: 確かめ"; do
-    assert_contains "SKILL.md: $stage がある" "$ONBOARD_SKILL" "## $stage"
+for stage in "Stage 1: Trust review" "Stage 2: Add and authenticate" "Stage 3: List of what to allow and deny" "Stage 4: Write them all at once" "Stage 5: Verify"; do
+    assert_contains "SKILL.md: has $stage" "$ONBOARD_SKILL" "## $stage"
 done
-assert_contains "SKILL.md: 基本の流れ（使うときに許可か拒否を設定する）の節がある" "$ONBOARD_SKILL" "## 基本の流れ: 使うときに許可か拒否を設定する"
-assert_contains "SKILL.md: 基本の流れで、止められたツールを拒否の理由のコマンドで許可か拒否に設定する" "$ONBOARD_SKILL" "allow.sh add mcpallow mcp__example__get_item"
-assert_contains "SKILL.md: 段階 2 の終わりに、まとめて設定できることを示す" "$ONBOARD_SKILL" "『mcp-onboard でまとめて振り分けたい。example』と頼む"
-assert_contains "SKILL.md: 基本の流れで、どちらにするかを Claude が決めない" "$ONBOARD_SKILL" "どちらにするかは Claude が決めない"
-assert_contains "SKILL.md: 基本の流れで、分からないものは mcpdeny にする" "$ONBOARD_SKILL" "分からないものは \`mcpdeny\` にする"
-assert_contains "SKILL.md: 基本の流れで、説明文はツールの定義から取る" "$ONBOARD_SKILL" "ツールの定義にある説明文"
-assert_contains "SKILL.md: まとめて設定する手順の節がある" "$ONBOARD_SKILL" "## まとめて設定する手順（選ばれたときだけ）"
-assert_contains "SKILL.md: まとめて設定する手順は、選ばれたときだけ進む" "$ONBOARD_SKILL" "この手順を選んだときだけ進む。選ばれていないときは、段階 3 に進まず"
-# 節の順は、段階 2、基本の流れ、まとめて設定する手順、段階 3 である。
-assert_eq "SKILL.md: 基本の流れが段階 2 とまとめて設定する手順の間にある" \
-    "## 段階 2: 追加と認証（利用者）|## 基本の流れ: 使うときに許可か拒否を設定する|## まとめて設定する手順（選ばれたときだけ）|## 段階 3: 許可と拒否の一覧" \
-    "$(printf '%s\n' "$ONBOARD_SKILL" | grep -E '^## (段階 [23]|基本の流れ|まとめて)' | tr '\n' '|' | sed 's/|$//')"
-assert_contains "SKILL.md: 一覧の説明の行に見立てを添える" "$ONBOARD_SKILL" "\`guess: read\`（読み取りと読める）"
-assert_contains "SKILL.md: 見立てで行を変えない" "$ONBOARD_SKILL" "見立ては説明の行にだけ書き、行そのものは変えない"
-assert_contains "SKILL.md: 見立ては推測だと一覧の先頭に書く" "$ONBOARD_SKILL" "# guess: Claude's reading of the description. it is not a reason to allow."
-# 例の一覧で、見立てが読み取りの行も mcpdeny のままである。
-assert_contains "SKILL.md: 例で、読み取りと読める行も mcpdeny のまま" "$ONBOARD_SKILL" "guess: read (\"gets one item\")
+assert_contains "SKILL.md: has the section on the basic flow (allow or deny when used)" "$ONBOARD_SKILL" "## Basic flow: allow or deny when used"
+assert_contains "SKILL.md: in the basic flow, a blocked tool is allowed or denied with the command in the denial reason" "$ONBOARD_SKILL" "allow.sh add mcpallow mcp__example__get_item"
+assert_contains "SKILL.md: the end of stage 2 shows that they can be set all at once" "$ONBOARD_SKILL" "ask \"Sort them all at once with mcp-onboard. example\""
+assert_contains "SKILL.md: in the basic flow, Claude does not decide which one" "$ONBOARD_SKILL" "Claude does not decide which one"
+assert_contains "SKILL.md: in the basic flow, an unclear tool gets mcpdeny" "$ONBOARD_SKILL" "If it is unclear, use \`mcpdeny\`"
+assert_contains "SKILL.md: in the basic flow, the description comes from the tool definition" "$ONBOARD_SKILL" "the description in the tool definition"
+assert_contains "SKILL.md: has the section on the steps to set them all at once" "$ONBOARD_SKILL" "## Set them all at once (only when chosen)"
+assert_contains "SKILL.md: the steps to set them all at once go on only when chosen" "$ONBOARD_SKILL" "Go on only when the user chose these steps. Otherwise, do not go on to stage 3"
+# The order of the sections is stage 2, the basic flow, the steps to set them all at once, and stage 3.
+assert_eq "SKILL.md: the basic flow is between stage 2 and the steps to set them all at once" \
+    "## Stage 2: Add and authenticate (the user)|## Basic flow: allow or deny when used|## Set them all at once (only when chosen)|## Stage 3: List of what to allow and deny" \
+    "$(printf '%s\n' "$ONBOARD_SKILL" | grep -E '^## (Stage [23]|Basic flow|Set them all)' | tr '\n' '|' | sed 's/|$//')"
+assert_contains "SKILL.md: comment lines of the list add a guess" "$ONBOARD_SKILL" "\`guess: read\` (reads as a read)"
+assert_contains "SKILL.md: the guess does not change the entry" "$ONBOARD_SKILL" "Write the guess only in the comment line, and do not change the entry itself"
+assert_contains "SKILL.md: the top of the list says that the guess is only a guess" "$ONBOARD_SKILL" "# guess: Claude's reading of the description. it is not a reason to allow."
+# In the example list, a line whose guess is read still stays mcpdeny.
+assert_contains "SKILL.md: in the example, a line that reads as a read stays mcpdeny" "$ONBOARD_SKILL" "guess: read (\"gets one item\")
 mcpdeny mcp__example__get_item"
-# 一覧のファイルはすべての行を ASCII で書く。例の一覧（コードブロックの中）にも ASCII 以外の文字がない。
-assert_contains "SKILL.md: 一覧のファイルは ASCII だけで書く" "$ONBOARD_SKILL" "すべての行を ASCII の印字できる文字とタブだけで書く"
-assert_empty "SKILL.md: 例の一覧が ASCII だけである" \
+# Every line of the list file is written in ASCII. The example list (in the code block) also has no non-ASCII character.
+assert_contains "SKILL.md: the list file is written only in ASCII" "$ONBOARD_SKILL" "Write every line of the list file, including comment lines and blank lines, with only printable ASCII characters and tabs"
+assert_empty "SKILL.md: the example list is only ASCII" \
     "$(printf '%s\n' "$ONBOARD_SKILL" | sed -n '/^# mcp-onboard: proposed split/,/^\`\`\`$/p' | LC_ALL=C grep -n '[^ -~	]')"
-# 段階 4: expect の値は、利用者が自分のターミナルで実行した既定の実行の出力から取る。
-assert_contains "SKILL.md: expect の値は利用者の既定の実行の出力から取る" "$ONBOARD_SKILL" "利用者が自分のターミナルで実行した 1 行目の出力の \`expect:\` の値に置き換える"
-assert_contains "SKILL.md: Claude は expect の値を示さない" "$ONBOARD_SKILL" "Claude は \`expect:\` の値を示さない"
+# Stage 4: the value of expect comes from the output of the default run that the user ran in their own terminal.
+assert_contains "SKILL.md: the value of expect comes from the output of the default run by the user" "$ONBOARD_SKILL" "with the value of \`expect:\` from the output of the first line that the user ran in their own terminal"
+assert_contains "SKILL.md: Claude does not show the value of expect" "$ONBOARD_SKILL" "Claude does not show the value of \`expect:\`"
 
-# 場所を求める処理の写しの数を書いた注記は、5 か所の一覧である。
-assert_empty "スクリプト: 写しの数を 4 か所と書いた注記がない" \
-    "$(grep -n '4 か所を変える' skills/sandbox-allow/scripts/*.sh "$ONBOARD_SCRIPT")"
+# The note that gives the number of copies of the code that finds the location lists 5 places.
+assert_empty "scripts: no note says there are 4 copies" \
+    "$(grep -n 'change all 4 places' skills/sandbox-allow/scripts/*.sh "$ONBOARD_SCRIPT")"
 for script in skills/sandbox-allow/scripts/allow.sh skills/sandbox-allow/scripts/deny-prompt-hook.sh \
     skills/sandbox-allow/scripts/detect-hook.sh skills/sandbox-allow/scripts/mcp-allow-hook.sh "$ONBOARD_SCRIPT"; do
-    assert_contains "${script}: 写しの数を 5 か所と書く" "$(cat "$script")" "変えるときは 5 か所を変える"
+    assert_contains "${script}: says there are 5 copies" "$(cat "$script")" "change all 5 places"
 done
 
-for aspect in "運営者と実装" "方式" "認証" "書き込みのツール" "外からの入力" "注釈"; do
-    assert_contains "SKILL.md: 信頼のレビューの観点 $aspect がある" "$ONBOARD_SKILL" "| $aspect |"
+for aspect in "Operator and implementation" "Type" "Authentication" "Write tools" "Outside input" "Annotations"; do
+    assert_contains "SKILL.md: has the trust review aspect $aspect" "$ONBOARD_SKILL" "| $aspect |"
 done
-# スクリプトの呼び方は、問いのフックが許可する単純な形（rules/sandbox.md の「拒否される形のコマンド」）で書く。
-assert_empty "SKILL.md: apply-list.sh の呼び方が単純な形である" \
+# The script is called in the simple form that the prompt hook allows (Commands that are denied in rules/sandbox.md).
+assert_empty "SKILL.md: apply-list.sh is called in the simple form" \
     "$(printf '%s\n' "$ONBOARD_SKILL" | grep 'apply-list.sh' | grep '^sh ' | grep -v '^sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh [^|;&$<>*]*$')"
-assert_contains "SKILL.md: apply-list.sh の呼び方を示す" "$ONBOARD_SKILL" "sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh /"
+assert_contains "SKILL.md: shows how to call apply-list.sh" "$ONBOARD_SKILL" "sh ~/.claude/skills/mcp-onboard/scripts/apply-list.sh /"
 
 rm -rf "$ONBOARD_WORK"

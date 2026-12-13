@@ -1,4 +1,4 @@
-# skills/sandbox-allow/scripts/deny-prompt-hook.sh とその登録を検査する。tests/run.sh から読み込まれる。
+# Check skills/sandbox-allow/scripts/deny-prompt-hook.sh and its registration. Loaded by tests/run.sh.
 
 PROMPT_HOOK=skills/sandbox-allow/scripts/deny-prompt-hook.sh
 
@@ -12,38 +12,38 @@ prompt_request() {
 }
 
 output=$(prompt_run "$(prompt_request auto)")
-assert_eq "問いのフック: イベント名を返す" PermissionRequest "$(printf '%s' "$output" | jq -r .hookSpecificOutput.hookEventName)"
-assert_eq "問いのフック: 自動承認のモードの Bash の問いを拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
+assert_eq "prompt hook: returns the event name" PermissionRequest "$(printf '%s' "$output" | jq -r .hookSpecificOutput.hookEventName)"
+assert_eq "prompt hook: denies a Bash prompt in auto mode" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
 
 message=$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.message)
-assert_eq "問いのフック: 拒否の文を短い決まった文にする" "承認プロンプトの代わりに拒否しました。ルールの『拒否される形のコマンド』に従って書き直すか、利用者が ! で実行する 1 行を示してください。" "$message"
-assert_contains "問いのフック: ルールの節を示す" "$message" "『拒否される形のコマンド』"
-assert_contains "問いのフック: 利用者の実行を案内する" "$message" "! で実行する 1 行"
-assert_not_contains "問いのフック: 提案がなければ判定しない" "$message" "判定しました"
-assert_contains "ルール: 拒否の文が示す節がある" "$(cat rules/sandbox.md)" "### 拒否される形のコマンド"
+assert_eq "prompt hook: makes the denial message a short fixed message" "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !." "$message"
+assert_contains "prompt hook: shows the section of the rules" "$message" "under \"Commands that are denied\""
+assert_contains "prompt hook: tells the user to run the command" "$message" "one line to run with !"
+assert_not_contains "prompt hook: does not check without suggestions" "$message" "were judged"
+assert_contains "rules: the section that the denial message shows exists" "$(cat rules/sandbox.md)" "### Commands that are denied"
 fallback=$(sed -n "s/^FALLBACK_DENY='\(.*\)'\$/\1/p" "$PROMPT_HOOK")
-assert_eq "問いのフック: 固定の文も拒否する" deny "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.behavior)"
-assert_contains "問いのフック: 固定の文もルールの節を示す" "$fallback" "『拒否される形のコマンド』"
-assert_contains "問いのフック: 固定の文は組み立てられなかったと示す" "$fallback" "組み立てられませんでした"
+assert_eq "prompt hook: the fixed message also denies" deny "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.behavior)"
+assert_contains "prompt hook: the fixed message also shows the section of the rules" "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.message)" "under \"Commands that are denied\""
+assert_contains "prompt hook: the fixed message shows that the message could not be built" "$fallback" "could not be built"
 
 for mode in default acceptEdits plan dontAsk bypassPermissions; do
-    assert_empty "問いのフック: $mode では何もしない" "$(prompt_run "$(prompt_request "$mode")")"
+    assert_empty "prompt hook: does nothing in $mode" "$(prompt_run "$(prompt_request "$mode")")"
 done
 
-assert_empty "問いのフック: ほかのツールは無視する" "$(prompt_run "$(prompt_request auto Edit)")"
-assert_empty "問いのフック: モードがなければ何もしない" "$(prompt_run '{"tool_name":"Bash"}')"
+assert_empty "prompt hook: ignores other tools" "$(prompt_run "$(prompt_request auto Edit)")"
+assert_empty "prompt hook: does nothing without a mode" "$(prompt_run '{"tool_name":"Bash"}')"
 
 for input in '{broken' '' '[]' 'null'; do
     output=$(prompt_run "$input" 2>&1)
     status=$?
-    assert_empty "問いのフック: 不正な入力では何も出さない [$input]" "$output"
-    assert_eq "問いのフック: 不正な入力でも成功する [$input]" 0 "$status"
+    assert_empty "prompt hook: prints nothing for invalid input [$input]" "$output"
+    assert_eq "prompt hook: succeeds even for invalid input [$input]" 0 "$status"
 done
 
-assert_eq "base.json: 問いのフックを Bash に登録する" Bash "$(jq -r '.hooks.PermissionRequest[0].matcher' config/base.json)"
-assert_contains "base.json: 問いのフックのスクリプトを指す" "$(jq -r '.hooks.PermissionRequest[0].hooks[0].command' config/base.json)" "scripts/deny-prompt-hook.sh"
+assert_eq "base.json: registers the prompt hook for Bash" Bash "$(jq -r '.hooks.PermissionRequest[0].matcher' config/base.json)"
+assert_contains "base.json: points to the script of the prompt hook" "$(jq -r '.hooks.PermissionRequest[0].hooks[0].command' config/base.json)" "scripts/deny-prompt-hook.sh"
 
-# Claude Code が提案したディレクトリの追加を allow.sh check dir で判定する。
+# Check the directory additions that Claude Code suggested with allow.sh check dir.
 PROMPT_HOME=$(mktemp -d "${TMPDIR:-/tmp}/prompt-test.XXXXXX")
 prompt_suggested() {
     jq -cn --arg home "$PROMPT_HOME" '{tool_name: "Bash", permission_mode: "auto", tool_input: {command: "sh x"},
@@ -54,30 +54,31 @@ prompt_suggested() {
 }
 output=$(prompt_suggested)
 message=$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.message)
-assert_eq "問いのフック: 提案があっても拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
-assert_contains "問いのフック: Claude Code の設定のディレクトリは refuse と示す" "$message" "/.claude/skills/a/scripts: refuse"
-assert_contains "問いのフック: ほかのディレクトリは confirm と示す" "$message" "dir /opt/shared: confirm"
+assert_eq "prompt hook: denies even with suggestions" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
+assert_contains "prompt hook: shows refuse for a directory of the Claude Code settings" "$message" "/.claude/skills/a/scripts: refuse"
+assert_contains "prompt hook: shows confirm for other directories" "$message" "dir /opt/shared: confirm"
 output=$(jq -cn '{tool_name: "Bash", permission_mode: "auto", tool_input: {command: "sh x"},
     permission_suggestions: [{type: "addDirectories", directories: ["/opt/d1", "/opt/d2", "/opt/d3", "/opt/d4"]}]}' \
     | HOME=$PROMPT_HOME "$TEST_SHELL" "$PROMPT_HOOK" | jq -r .hookSpecificOutput.decision.message)
-assert_contains "問いのフック: 3 件目までは判定する" "$output" "dir /opt/d3:"
-assert_not_contains "問いのフック: 判定は 3 件までにする" "$output" "/opt/d4"
-assert_contains "問いのフック: 判定しなかった提案の数を示す" "$output" "ほかに 1 件の提案は判定していません（判定は 3 件まで）"
+assert_contains "prompt hook: checks up to the third suggestion" "$output" "dir /opt/d3:"
+assert_not_contains "prompt hook: checks at most 3 suggestions" "$output" "/opt/d4"
+assert_contains "prompt hook: shows the number of suggestions not checked" "$output" "1 more suggestion(s) not judged (limit: 3)."
 output=$(printf '%s' '{"tool_name":"Bash","permission_mode":"auto","permission_suggestions":"broken"}' | "$TEST_SHELL" "$PROMPT_HOOK")
-assert_eq "問いのフック: 提案の形が不正でも拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
+assert_eq "prompt hook: denies even when the suggestions are malformed" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
 rm -rf "$PROMPT_HOME"
 
-# 判定に使うファイルがなくても、拒否は返す。
+# Even without the files used for the check, the hook returns the deny.
 LONE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/prompt-lone.XXXXXX")
 cp "$PROMPT_HOOK" "$LONE_DIR/"
 output=$(prompt_request auto | "$TEST_SHELL" "$LONE_DIR/deny-prompt-hook.sh")
-assert_eq "問いのフック: lib.sh がなくても拒否する" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
-cp "$HOOK_SCRIPT" "$LONE_DIR/"
-context=$(hook_failure "Operation not permitted" | "$TEST_SHELL" "$LONE_DIR/detect-hook.sh" | jq -r .hookSpecificOutput.additionalContext)
-assert_contains "フック: lib.sh がなくても案内する" "$context" "sandbox-allow"
+assert_eq "prompt hook: denies even without lib.sh" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
+cp skills/sandbox-allow/scripts/detect-hook.sh "$LONE_DIR/"
+context=$(jq -cn '{hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: {command: "true"}, error: "Operation not permitted"}' \
+    | "$TEST_SHELL" "$LONE_DIR/detect-hook.sh" | jq -r .hookSpecificOutput.additionalContext)
+assert_contains "hook: shows the guidance even without lib.sh" "$context" "sandbox-allow"
 rm -rf "$LONE_DIR"
 
-# スキルが同梱するスクリプトの単純な呼び出しだけを許可する。
+# Allow only simple calls of scripts bundled with a skill.
 SKILL_HOME=$(mktemp -d "${TMPDIR:-/tmp}/skill-home.XXXXXX")
 SKILL_HOME=$(CDPATH='' cd -P -- "$SKILL_HOME" && pwd -P)
 mkdir -p "$SKILL_HOME/.claude/skills/demo/scripts/sub" "$SKILL_HOME/work/sub" "$SKILL_HOME/elsewhere/scripts" \
@@ -86,9 +87,10 @@ mkdir -p "$SKILL_HOME/.claude/skills/demo/scripts/sub" "$SKILL_HOME/work/sub" "$
 : > "$SKILL_HOME/.claude/skills/demo/scripts/sub/tool.py"
 : > "$SKILL_HOME/elsewhere/scripts/run.sh"
 ln -s "$SKILL_HOME/elsewhere" "$SKILL_HOME/.claude/skills/linked"
-# ~/.claude/skills への書き込みを拒否する規則（許可の条件の 1 つ）。ユーザー設定に書く設定には、形を壊さずに
-# 足せるときは必ず足す（SKILL_DENY_MERGE）。各テストが、確かめたい理由だけで拒否になるようにするためである。
-# テストのための管理設定（SANDBOX_ALLOW_EXTRA_MANAGED_DIR）の規則は、条件に数えないため、そこには置かない。
+# The rules that deny writes to ~/.claude/skills (one of the conditions to allow). Settings written to the user
+# settings always get them when they can be added without breaking the form (SKILL_DENY_MERGE). This is so that
+# each test is denied only for the reason it checks. The rules in the managed settings for tests
+# (SANDBOX_ALLOW_EXTRA_MANAGED_DIR) do not count for the condition, so they are not put there.
 SKILL_DENY='{"sandbox":{"filesystem":{"denyWrite":["~/.claude/skills"]}},"permissions":{"deny":["Edit(~/.claude/skills/**)"]}}'
 SKILL_DENY_MERGE='
   if type == "object" and ((.sandbox // {}) | type == "object") and ((.sandbox.filesystem // {}) | type == "object")
@@ -96,7 +98,8 @@ SKILL_DENY_MERGE='
      and ((.permissions.deny // []) | type == "array")
   then .sandbox.filesystem.denyWrite += ["~/.claude/skills"] | .permissions.deny += ["Edit(~/.claude/skills/**)"]
   else . end'
-# 第 1 引数の設定に拒否の規則を足して、第 2 引数のファイルに書く。JSON として読めなければ、そのまま書く。
+# Add the deny rules to the settings in argument 1 and write the result to the file in argument 2. If the settings
+# cannot be read as JSON, write them as they are.
 skill_write_with_deny() {
     printf '%s\n' "$1" | jq -c "$SKILL_DENY_MERGE" > "$2" 2>/dev/null || printf '%s\n' "$1" > "$2"
 }
@@ -104,8 +107,8 @@ SKILL_OK='{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedC
 skill_settings() {
     skill_write_with_deny "$1" "$SKILL_HOME/.claude/settings.json"
 }
-# 第 1 引数はコマンド、第 2 引数は cwd、第 3 引数はプロジェクトの根、第 4 引数は HOME である。
-# SKILL_EXTRA は tool_input に加えるものである。
+# Argument 1 is the command, argument 2 is the cwd, argument 3 is the project root, and argument 4 is HOME.
+# SKILL_EXTRA is added to tool_input.
 SKILL_EXTRA='{}'
 skill_request() {
     jq -cn --arg command "$1" --arg cwd "${2-$SKILL_HOME/work}" --argjson extra "$SKILL_EXTRA" \
@@ -121,127 +124,127 @@ skill_settings "$SKILL_OK"
 
 while IFS='|' read -r label command; do
     [ -n "$label" ] || continue
-    assert_eq "問いのフック: スキルのスクリプトを許可する [$label]" allow "$(skill_behavior "$command")"
+    assert_eq "prompt hook: allows a skill script [$label]" allow "$(skill_behavior "$command")"
 done <<LIST
-sh と ~ の形|sh ~/.claude/skills/demo/scripts/run.sh check domain example.com
-絶対パス|sh $SKILL_SCRIPT
-bash と引用符つきの引数|bash ~/.claude/skills/demo/scripts/run.sh --reason 'a b'
-python3 と下のフォルダ|python3 ~/.claude/skills/demo/scripts/sub/tool.py candidates
+sh and the ~ form|sh ~/.claude/skills/demo/scripts/run.sh check domain example.com
+absolute path|sh $SKILL_SCRIPT
+bash and a quoted argument|bash ~/.claude/skills/demo/scripts/run.sh --reason 'a b'
+python3 and a subfolder|python3 ~/.claude/skills/demo/scripts/sub/tool.py candidates
 LIST
-assert_eq "問いのフック: スキルのスクリプトを許可する [前後の空白]" allow \
+assert_eq "prompt hook: allows a skill script [leading and trailing spaces]" allow \
     "$(skill_behavior "$(printf '  \t%s \t ' 'sh ~/.claude/skills/demo/scripts/run.sh')")"
 
 while IFS='|' read -r label command; do
     [ -n "$label" ] || continue
-    assert_eq "問いのフック: スキルのスクリプトでも拒否する [$label]" deny "$(skill_behavior "$command")"
+    assert_eq "prompt hook: denies even a skill script [$label]" deny "$(skill_behavior "$command")"
 done <<LIST
 ;|sh ~/.claude/skills/demo/scripts/run.sh; rm -rf ~
 &&|sh ~/.claude/skills/demo/scripts/run.sh && rm x
-パイプ|sh ~/.claude/skills/demo/scripts/run.sh | sh
-リダイレクト|sh ~/.claude/skills/demo/scripts/run.sh > ~/.zshrc
-コマンド置換|sh ~/.claude/skills/demo/scripts/run.sh \$(cat x)
-バッククォート|sh ~/.claude/skills/demo/scripts/run.sh \`id\`
-変数|sh ~/.claude/skills/demo/scripts/run.sh \$HOME
-ワイルドカード|sh ~/.claude/skills/demo/scripts/run.sh *
-バックスラッシュ|sh ~/.claude/skills/demo/scripts/run.sh a\\b
+pipe|sh ~/.claude/skills/demo/scripts/run.sh | sh
+redirect|sh ~/.claude/skills/demo/scripts/run.sh > ~/.zshrc
+command substitution|sh ~/.claude/skills/demo/scripts/run.sh \$(cat x)
+backticks|sh ~/.claude/skills/demo/scripts/run.sh \`id\`
+variable|sh ~/.claude/skills/demo/scripts/run.sh \$HOME
+wildcard|sh ~/.claude/skills/demo/scripts/run.sh *
+backslash|sh ~/.claude/skills/demo/scripts/run.sh a\\b
 -c|sh -c ~/.claude/skills/demo/scripts/run.sh
-オプションが先|bash -x ~/.claude/skills/demo/scripts/run.sh
-ほかのインタープリタ|node ~/.claude/skills/demo/scripts/run.sh
-環境変数の指定|X=1 sh ~/.claude/skills/demo/scripts/run.sh
-scripts の外|sh ~/.claude/skills/demo/run.sh
+option first|bash -x ~/.claude/skills/demo/scripts/run.sh
+another interpreter|node ~/.claude/skills/demo/scripts/run.sh
+environment variable assignment|X=1 sh ~/.claude/skills/demo/scripts/run.sh
+outside scripts|sh ~/.claude/skills/demo/run.sh
 ..|sh ~/.claude/skills/demo/scripts/../../../../elsewhere/scripts/run.sh
 .|sh ~/.claude/skills/demo/./scripts/run.sh
-ないファイル|sh ~/.claude/skills/demo/scripts/missing.sh
-フォルダ|sh ~/.claude/skills/demo/scripts/sub
-シンボリックリンク|sh ~/.claude/skills/linked/scripts/run.sh
-引用符で囲んだパス|sh '~/.claude/skills/demo/scripts/run.sh'
+missing file|sh ~/.claude/skills/demo/scripts/missing.sh
+folder|sh ~/.claude/skills/demo/scripts/sub
+symlink|sh ~/.claude/skills/linked/scripts/run.sh
+quoted path|sh '~/.claude/skills/demo/scripts/run.sh'
 LIST
 
 newline_command=$(printf 'sh ~/.claude/skills/demo/scripts/run.sh\nrm -rf ~')
-assert_eq "問いのフック: スキルのスクリプトでも拒否する [改行]" deny "$(skill_behavior "$newline_command")"
+assert_eq "prompt hook: denies even a skill script [newline]" deny "$(skill_behavior "$newline_command")"
 
-# サンドボックスの外で動かす指定は、false と明示されているか、ないときだけ許可する。
+# Running outside the sandbox is allowed only when it is set to false explicitly or not given.
 SKILL_EXTRA='{"dangerouslyDisableSandbox":false}'
-assert_eq "問いのフック: dangerouslyDisableSandbox が false なら許可する" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: allows when dangerouslyDisableSandbox is false" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
 for value in true null '"false"' 0 '{}'; do
     SKILL_EXTRA="{\"dangerouslyDisableSandbox\":$value}"
-    assert_eq "問いのフック: dangerouslyDisableSandbox が $value なら拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: denies when dangerouslyDisableSandbox is $value" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 done
 SKILL_EXTRA='{}'
 
 while IFS='|' read -r label settings; do
     [ -n "$label" ] || continue
     skill_settings "$settings"
-    assert_eq "問いのフック: ユーザー設定で拒否する [$label]" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: denies by the user settings [$label]" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 done <<'LIST'
-サンドボックスが無効|{"sandbox":{"enabled":false,"failIfUnavailable":true,"allowUnsandboxedCommands":false}}
-サンドボックスの有効が確かめられない|{"sandbox":{"failIfUnavailable":true,"allowUnsandboxedCommands":false}}
-allowUnsandboxedCommands が true|{"sandbox":{"enabled":true,"allowUnsandboxedCommands":true}}
-allowUnsandboxedCommands がない（既定は true）|{"sandbox":{"enabled":true}}
-excludedCommands に一致しうる|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":["sh *"]}}
-excludedCommands の旧い形に一致しうる|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":["sh:*"]}}
-excludedCommands が配列でない|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":"sh *"}}
-追加したディレクトリの中|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/.claude/skills"]}}
-追加したディレクトリが $HOME の形|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["$HOME/.claude/skills"]}}
-追加したディレクトリが ${HOME} の形|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["${HOME}/.claude/skills"]}}
-追加したディレクトリが %HOME% の形|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["%HOME%/.claude/skills"]}}
-追加したディレクトリがバッククォート|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["`echo ~`/.claude/skills"]}}
-追加したディレクトリの先頭の空白|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":[" ~/.claude/skills"]}}
-追加したディレクトリのバックスラッシュ|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/.claude/skills/de\\mo"]}}
-追加したディレクトリの ~ を作業ディレクトリからの相対パスとしても読む|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/../../.claude/skills"]}}
-追加したディレクトリの大文字と小文字だけが違う形|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/.claude/Skills"]}}
-追加したディレクトリが ~名前 の形|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~nobody/x"]}}
-failIfUnavailable がない|{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false}}
-failIfUnavailable が false|{"sandbox":{"enabled":true,"failIfUnavailable":false,"allowUnsandboxedCommands":false}}
-読めない|not json
+sandbox disabled|{"sandbox":{"enabled":false,"failIfUnavailable":true,"allowUnsandboxedCommands":false}}
+sandbox enabled cannot be confirmed|{"sandbox":{"failIfUnavailable":true,"allowUnsandboxedCommands":false}}
+allowUnsandboxedCommands is true|{"sandbox":{"enabled":true,"allowUnsandboxedCommands":true}}
+allowUnsandboxedCommands missing (default is true)|{"sandbox":{"enabled":true}}
+may match excludedCommands|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":["sh *"]}}
+may match the old form of excludedCommands|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":["sh:*"]}}
+excludedCommands is not an array|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":"sh *"}}
+inside an added directory|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/.claude/skills"]}}
+added directory in the $HOME form|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["$HOME/.claude/skills"]}}
+added directory in the ${HOME} form|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["${HOME}/.claude/skills"]}}
+added directory in the %HOME% form|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["%HOME%/.claude/skills"]}}
+added directory with backticks|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["`echo ~`/.claude/skills"]}}
+leading space in an added directory|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":[" ~/.claude/skills"]}}
+backslash in an added directory|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/.claude/skills/de\\mo"]}}
+~ of an added directory also read as a path relative to the working directory|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/../../.claude/skills"]}}
+added directory that differs only in case|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/.claude/Skills"]}}
+added directory in the ~name form|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~nobody/x"]}}
+failIfUnavailable missing|{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false}}
+failIfUnavailable is false|{"sandbox":{"enabled":true,"failIfUnavailable":false,"allowUnsandboxedCommands":false}}
+unreadable|not json
 LIST
 skill_settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/.claude/skills/other", "/opt/shared"]}}'
-assert_eq "問いのフック: 追加したディレクトリがスクリプトを含まなければ許可する" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: allows when the added directories do not contain the script" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
 rm -f "$SKILL_HOME/.claude/settings.json"
-assert_eq "問いのフック: ユーザー設定がなければ拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: denies without user settings" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 
 skill_settings "$SKILL_OK"
-assert_eq "問いのフック: excludedCommands の旧い形に一致しなければ許可する" allow \
+assert_eq "prompt hook: allows when the old form of excludedCommands does not match" allow \
     "$(skill_settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":["gh:*"]}}'; skill_behavior "sh $SKILL_SCRIPT")"
 skill_settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":["python3:*"]}}'
-assert_eq "問いのフック: excludedCommands の python3:* に一致しうるなら拒否する" deny \
+assert_eq "prompt hook: denies when python3:* of excludedCommands may match" deny \
     "$(skill_behavior "python3 ~/.claude/skills/demo/scripts/sub/tool.py candidates")"
 
-# 相対パスの追加ディレクトリは、作業ディレクトリとプロジェクトの根のそれぞれを基準にする。
-# 基準ごとに、片方の基準でだけスクリプトを含む形にする。
+# Relative added directories use both the working directory and the project root as bases.
+# For each base, use a form that contains the script only with that base.
 skill_settings "$SKILL_OK"
-assert_eq "問いのフック: 作業ディレクトリが根の下でも、ほかの条件を満たせば許可する" allow \
+assert_eq "prompt hook: allows when the working directory is under the root and the other conditions are met" allow \
     "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub" "$SKILL_HOME/work")"
-assert_eq "問いのフック: プロジェクトの根が作業ディレクトリの下でも、ほかの条件を満たせば許可する" allow \
+assert_eq "prompt hook: allows when the project root is under the working directory and the other conditions are met" allow \
     "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "$SKILL_HOME/work/sub")"
 skill_settings '{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["../.claude/skills"]}}'
-assert_eq "問いのフック: 相対パスの追加ディレクトリはプロジェクトの根を基準にする" deny \
+assert_eq "prompt hook: a relative added directory uses the project root as a base" deny \
     "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub" "$SKILL_HOME/work")"
-assert_eq "問いのフック: 相対パスの追加ディレクトリは作業ディレクトリを基準にする" deny \
+assert_eq "prompt hook: a relative added directory uses the working directory as a base" deny \
     "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "$SKILL_HOME/work/sub")"
 
 skill_settings "$SKILL_OK"
-assert_eq "問いのフック: 作業ディレクトリの中なら拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/.claude")"
-assert_eq "問いのフック: プロジェクトの根の中なら拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "$SKILL_HOME")"
-# / はすべての絶対パスを含む（sa_is_within の / の扱い）。cwd に / を渡すのは、このテストだけにする。
-assert_eq "問いのフック: 作業ディレクトリが / なら拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT" "/")"
-assert_eq "問いのフック: cwd がなければ拒否する" deny \
+assert_eq "prompt hook: denies inside the working directory" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/.claude")"
+assert_eq "prompt hook: denies inside the project root" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "$SKILL_HOME")"
+# / contains every absolute path (how sa_is_within treats /). Only this test passes / as the cwd.
+assert_eq "prompt hook: denies when the working directory is /" deny "$(skill_behavior "sh $SKILL_SCRIPT" "/")"
+assert_eq "prompt hook: denies without cwd" deny \
     "$(jq -cn --arg command "sh $SKILL_SCRIPT" '{tool_name: "Bash", permission_mode: "auto", tool_input: {command: $command}}' \
         | HOME=$SKILL_HOME CLAUDE_PROJECT_DIR=$SKILL_HOME/work "$TEST_SHELL" "$PROMPT_HOOK" | jq -r .hookSpecificOutput.decision.behavior)"
-assert_eq "問いのフック: cwd が絶対パスでなければ拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT" "work")"
-assert_eq "問いのフック: プロジェクトの根が分からなければ拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "")"
-assert_eq "問いのフック: プロジェクトの根が絶対パスでなければ拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "work")"
+assert_eq "prompt hook: denies when cwd is not an absolute path" deny "$(skill_behavior "sh $SKILL_SCRIPT" "work")"
+assert_eq "prompt hook: denies when the project root is unknown" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "")"
+assert_eq "prompt hook: denies when the project root is not an absolute path" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "work")"
 skill_config_dir() {
     skill_request "sh $SKILL_SCRIPT" | HOME=$SKILL_HOME CLAUDE_PROJECT_DIR=$SKILL_HOME/work CLAUDE_CONFIG_DIR=$1 \
         SANDBOX_ALLOW_EXTRA_MANAGED_DIR=$SKILL_HOME/managed "$TEST_SHELL" "$PROMPT_HOOK" | jq -r .hookSpecificOutput.decision.behavior
 }
-assert_eq "問いのフック: CLAUDE_CONFIG_DIR がほかの場所なら拒否する" deny "$(skill_config_dir "$SKILL_HOME/other")"
-assert_eq "問いのフック: CLAUDE_CONFIG_DIR が ~/.claude なら許可する" allow "$(skill_config_dir "$SKILL_HOME/.claude")"
-assert_eq "問いのフック: CLAUDE_CONFIG_DIR が末尾の / や .. を含む ~/.claude でも許可する" allow \
+assert_eq "prompt hook: denies when CLAUDE_CONFIG_DIR is another place" deny "$(skill_config_dir "$SKILL_HOME/other")"
+assert_eq "prompt hook: allows when CLAUDE_CONFIG_DIR is ~/.claude" allow "$(skill_config_dir "$SKILL_HOME/.claude")"
+assert_eq "prompt hook: allows when CLAUDE_CONFIG_DIR is ~/.claude with a trailing / or .." allow \
     "$(skill_config_dir "$SKILL_HOME/work/../.claude/")"
 
-# 書き込みを許可した場所（sandbox.filesystem.allowWrite と、ファイルを書き換えるツールの許可の規則）が
-# スクリプトを含みうるなら拒否する。ほかのスキルだけを指す値なら許可する。
+# Deny if the places where writes are allowed (sandbox.filesystem.allowWrite and the allow rules of tools that edit
+# files) may contain the script. Allow if the value points only to other skills.
 mkdir -p "$SKILL_HOME/.claude/skills/other/scripts"
 skill_write_settings() {
     jq -cn --argjson write "$1" --argjson allow "$2" \
@@ -251,288 +254,295 @@ skill_write_settings() {
 while IFS='|' read -r label write allow expected; do
     [ -n "$label" ] || continue
     skill_write_settings "$write" "$allow"
-    assert_eq "問いのフック: 書き込みを許可した場所 [$label]" "$expected" "$(skill_behavior "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: places where writes are allowed [$label]" "$expected" "$(skill_behavior "sh $SKILL_SCRIPT")"
 done <<LIST
-allowWrite がない|[]|[]|allow
-allowWrite が ~/.claude/skills|["~/.claude/skills"]|[]|deny
-allowWrite が親の ~/.claude|["~/.claude"]|[]|deny
-allowWrite が ~|["~"]|[]|deny
-allowWrite が ~/|["~/"]|[]|deny
-allowWrite がそのスキル|["~/.claude/skills/demo"]|[]|deny
-allowWrite がそのスクリプト|["~/.claude/skills/demo/scripts/run.sh"]|[]|deny
-allowWrite が末尾の / つき|["~/.claude/skills/"]|[]|deny
-allowWrite が絶対パス|["$SKILL_HOME/.claude/skills/demo"]|[]|deny
-allowWrite が // の絶対パス|["/$SKILL_HOME/.claude"]|[]|deny
-allowWrite が /|["/"]|[]|deny
-allowWrite がユーザー設定からの相対パス|["skills"]|[]|deny
-allowWrite が ./ の相対パス|["./skills/demo"]|[]|deny
-allowWrite がプロジェクトからの相対パス|["../.claude/skills"]|[]|deny
-allowWrite のワイルドカード|["~/.claude/skills/*/scripts"]|[]|deny
-allowWrite の末尾の /**|["~/.claude/skills/demo/**"]|[]|deny
-allowWrite のワイルドカードの後の ..|["/opt/*/../..$SKILL_HOME"]|[]|deny
-allowWrite の / をユーザー設定からのパスとしても読む|["/skills"]|[]|deny
-allowWrite が \$HOME の形|["\$HOME/.claude/skills"]|[]|deny
-allowWrite が \${HOME} の形（{ をワイルドカードとして拒否する）|["\${HOME}/.claude/skills"]|[]|deny
-allowWrite が %HOME% の形|["%HOME%/.claude/skills"]|[]|deny
-allowWrite がバッククォート|["\`echo ~\`/.claude/skills"]|[]|deny
-allowWrite のバックスラッシュ|["~/.claude/skills/de\\\\mo"]|[]|deny
-allowWrite のブレース|["~/.claude/skills/d{emo,}"]|[]|deny
-allowWrite の先頭の空白|[" ~/.claude/skills"]|[]|deny
-allowWrite の末尾の空白|["~/.claude/skills/demo "]|[]|deny
-allowWrite がスクリプトの大文字と小文字だけが違う形|["~/.claude/skills/demo/scripts/RUN.sh"]|[]|deny
-allowWrite がフォルダの大文字と小文字だけが違う形|["~/.claude/SKILLS/demo"]|[]|deny
-allowWrite がほかのスキル|["~/.claude/skills/other"]|[]|allow
-allowWrite がほかのスキルのワイルドカード|["~/.claude/skills/other/**"]|[]|allow
-allowWrite がホームの外|["/opt/cache", "~/.cache"]|[]|allow
-allowWrite が /System/Volumes/Data の下（同じ場所を違う書き方で指しうる）|["/System/Volumes/Data/opt/cache"]|[]|deny
-Edit がない|[]|["Read(~/.claude/**)", "Bash(git status)"]|allow
-Edit のパターンがない|[]|["Edit"]|deny
-Write のパターンがない|[]|["Write"]|deny
+no allowWrite|[]|[]|allow
+allowWrite is ~/.claude/skills|["~/.claude/skills"]|[]|deny
+allowWrite is the parent ~/.claude|["~/.claude"]|[]|deny
+allowWrite is ~|["~"]|[]|deny
+allowWrite is ~/|["~/"]|[]|deny
+allowWrite is that skill|["~/.claude/skills/demo"]|[]|deny
+allowWrite is that script|["~/.claude/skills/demo/scripts/run.sh"]|[]|deny
+allowWrite with a trailing /|["~/.claude/skills/"]|[]|deny
+allowWrite is an absolute path|["$SKILL_HOME/.claude/skills/demo"]|[]|deny
+allowWrite is an absolute path with //|["/$SKILL_HOME/.claude"]|[]|deny
+allowWrite is /|["/"]|[]|deny
+allowWrite is relative to the user settings|["skills"]|[]|deny
+allowWrite is a relative path with ./|["./skills/demo"]|[]|deny
+allowWrite is relative to the project|["../.claude/skills"]|[]|deny
+wildcard in allowWrite|["~/.claude/skills/*/scripts"]|[]|deny
+trailing /** in allowWrite|["~/.claude/skills/demo/**"]|[]|deny
+.. after a wildcard in allowWrite|["/opt/*/../..$SKILL_HOME"]|[]|deny
+/ of allowWrite also read as a path from the user settings|["/skills"]|[]|deny
+allowWrite in the \$HOME form|["\$HOME/.claude/skills"]|[]|deny
+allowWrite in the \${HOME} form (denied because { is a wildcard)|["\${HOME}/.claude/skills"]|[]|deny
+allowWrite in the %HOME% form|["%HOME%/.claude/skills"]|[]|deny
+allowWrite with backticks|["\`echo ~\`/.claude/skills"]|[]|deny
+backslash in allowWrite|["~/.claude/skills/de\\\\mo"]|[]|deny
+braces in allowWrite|["~/.claude/skills/d{emo,}"]|[]|deny
+leading space in allowWrite|[" ~/.claude/skills"]|[]|deny
+trailing space in allowWrite|["~/.claude/skills/demo "]|[]|deny
+allowWrite is the script differing only in case|["~/.claude/skills/demo/scripts/RUN.sh"]|[]|deny
+allowWrite is a folder differing only in case|["~/.claude/SKILLS/demo"]|[]|deny
+allowWrite is another skill|["~/.claude/skills/other"]|[]|allow
+allowWrite is a wildcard of another skill|["~/.claude/skills/other/**"]|[]|allow
+allowWrite is outside the home|["/opt/cache", "~/.cache"]|[]|allow
+allowWrite under /System/Volumes/Data (may point to the same place in another spelling)|["/System/Volumes/Data/opt/cache"]|[]|deny
+no Edit|[]|["Read(~/.claude/**)", "Bash(git status)"]|allow
+Edit without a pattern|[]|["Edit"]|deny
+Write without a pattern|[]|["Write"]|deny
 Edit(*)|[]|["Edit(*)"]|deny
 Edit(**)|[]|["Edit(**)"]|deny
-Edit の空のパターン|[]|["Edit()"]|deny
-Edit が ~/.claude/skills|[]|["Edit(~/.claude/skills/**)"]|deny
-Edit が親の ~/.claude|[]|["Edit(~/.claude/**)"]|deny
-Edit が ~|[]|["Edit(~)"]|deny
-Edit がそのスキル|[]|["Edit(~/.claude/skills/demo/**)"]|deny
-Edit がそのスクリプト|[]|["Edit(~/.claude/skills/demo/scripts/run.sh)"]|deny
-Write がそのスキル|[]|["Write(~/.claude/skills/demo/**)"]|deny
-MultiEdit がそのスキル|[]|["MultiEdit(~/.claude/skills/demo/**)"]|deny
-NotebookEdit がそのスキル|[]|["NotebookEdit(~/.claude/skills/demo/**)"]|deny
-Edit が // の絶対パス|[]|["Edit(/$SKILL_HOME/.claude/skills/**)"]|deny
-Edit がユーザー設定からの / のパス|[]|["Edit(/skills/**)"]|deny
-Edit が作業ディレクトリからの相対パス|[]|["Edit(../.claude/skills/**)"]|deny
-Edit の途中のワイルドカード|[]|["Edit(~/.claude/*/demo/**)"]|deny
-Edit のワイルドカードの後の ..|[]|["Edit(~/x/**/../../.claude/**)"]|deny
-Edit の否定|[]|["Edit(!~/.claude/skills/other/**)"]|deny
-Edit のバックスラッシュ|[]|["Edit(~/.claude/skills/de\\\\mo/**)"]|deny
-Edit の / を絶対パスとしても読む|[]|["Edit($SKILL_HOME/.claude/skills/**)"]|deny
-Edit が \$HOME の形|[]|["Edit(\$HOME/.claude/skills/**)"]|deny
-Edit が \${HOME} の形（{ をワイルドカードとして拒否する）|[]|["Edit(\${HOME}/.claude/skills/**)"]|deny
-Edit が %HOME% の形|[]|["Edit(%HOME%/.claude/skills/**)"]|deny
-Edit がバッククォート|[]|["Edit(\`echo ~\`/.claude/skills/**)"]|deny
-Edit のブレース|[]|["Edit(~/.claude/skills/d{emo,}/**)"]|deny
-Edit の先頭の空白|[]|["Edit( ~/.claude/skills/**)"]|deny
-Edit の末尾の空白|[]|["Edit(~/.claude/skills/demo )"]|deny
-規則の先頭の空白|[]|[" Edit(~/.claude/skills/**)"]|deny
-規則の先頭のタブ|[]|["\tEdit(~/.claude/skills/**)"]|deny
-規則の先頭の空白（取り出せないため、ほかのスキルでも拒否する）|[]|[" Edit(~/.claude/skills/other/**)"]|deny
-規則のツールの名前が小文字|[]|["edit(~/.claude/skills/**)"]|deny
-規則のツールの名前に大文字が混じる|[]|["eDiT(~/.claude/skills/demo/**)"]|deny
-規則の Write の名前に大文字が混じる|[]|["wRITE(~/.claude/skills/demo/**)"]|deny
-小文字のツールの名前の規則がほかのスキル|[]|["edit(~/.claude/skills/other/**)"]|allow
-Edit の形が不正|[]|["Edit(~/.claude/skills/other/**"]|deny
-Edit がフォルダの大文字と小文字だけが違う形|[]|["Edit(~/.Claude/Skills/demo/**)"]|deny
-Edit がほかのスキル|[]|["Edit(~/.claude/skills/other/**)"]|allow
-Edit が作業ディレクトリの中|[]|["Edit(src/**)", "Edit(./docs/**)", "Edit(*.md)"]|allow
-Edit がホームの外|[]|["Edit(//opt/cache/**)"]|allow
+Edit with an empty pattern|[]|["Edit()"]|deny
+Edit is ~/.claude/skills|[]|["Edit(~/.claude/skills/**)"]|deny
+Edit is the parent ~/.claude|[]|["Edit(~/.claude/**)"]|deny
+Edit is ~|[]|["Edit(~)"]|deny
+Edit is that skill|[]|["Edit(~/.claude/skills/demo/**)"]|deny
+Edit is that script|[]|["Edit(~/.claude/skills/demo/scripts/run.sh)"]|deny
+Write is that skill|[]|["Write(~/.claude/skills/demo/**)"]|deny
+MultiEdit is that skill|[]|["MultiEdit(~/.claude/skills/demo/**)"]|deny
+NotebookEdit is that skill|[]|["NotebookEdit(~/.claude/skills/demo/**)"]|deny
+Edit is an absolute path with //|[]|["Edit(/$SKILL_HOME/.claude/skills/**)"]|deny
+Edit is a / path from the user settings|[]|["Edit(/skills/**)"]|deny
+Edit is relative to the working directory|[]|["Edit(../.claude/skills/**)"]|deny
+wildcard in the middle of Edit|[]|["Edit(~/.claude/*/demo/**)"]|deny
+.. after a wildcard in Edit|[]|["Edit(~/x/**/../../.claude/**)"]|deny
+negation in Edit|[]|["Edit(!~/.claude/skills/other/**)"]|deny
+backslash in Edit|[]|["Edit(~/.claude/skills/de\\\\mo/**)"]|deny
+/ of Edit also read as an absolute path|[]|["Edit($SKILL_HOME/.claude/skills/**)"]|deny
+Edit in the \$HOME form|[]|["Edit(\$HOME/.claude/skills/**)"]|deny
+Edit in the \${HOME} form (denied because { is a wildcard)|[]|["Edit(\${HOME}/.claude/skills/**)"]|deny
+Edit in the %HOME% form|[]|["Edit(%HOME%/.claude/skills/**)"]|deny
+Edit with backticks|[]|["Edit(\`echo ~\`/.claude/skills/**)"]|deny
+braces in Edit|[]|["Edit(~/.claude/skills/d{emo,}/**)"]|deny
+leading space in Edit|[]|["Edit( ~/.claude/skills/**)"]|deny
+trailing space in Edit|[]|["Edit(~/.claude/skills/demo )"]|deny
+leading space in the rule|[]|[" Edit(~/.claude/skills/**)"]|deny
+leading tab in the rule|[]|["\tEdit(~/.claude/skills/**)"]|deny
+leading space in the rule (denied even for another skill, because it cannot be extracted)|[]|[" Edit(~/.claude/skills/other/**)"]|deny
+lowercase tool name in the rule|[]|["edit(~/.claude/skills/**)"]|deny
+tool name with mixed case in the rule|[]|["eDiT(~/.claude/skills/demo/**)"]|deny
+Write name with mixed case in the rule|[]|["wRITE(~/.claude/skills/demo/**)"]|deny
+rule with a lowercase tool name for another skill|[]|["edit(~/.claude/skills/other/**)"]|allow
+malformed Edit|[]|["Edit(~/.claude/skills/other/**"]|deny
+Edit is a folder differing only in case|[]|["Edit(~/.Claude/Skills/demo/**)"]|deny
+Edit is another skill|[]|["Edit(~/.claude/skills/other/**)"]|allow
+Edit inside the working directory|[]|["Edit(src/**)", "Edit(./docs/**)", "Edit(*.md)"]|allow
+Edit outside the home|[]|["Edit(//opt/cache/**)"]|allow
 LIST
 while IFS='|' read -r label settings; do
     [ -n "$label" ] || continue
     skill_write_with_deny "$settings" "$SKILL_HOME/.claude/settings.json"
-    assert_eq "問いのフック: 書き込みの許可の値の形が不正なら拒否する [$label]" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: denies when a value of the write allowances is malformed [$label]" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 done <<'LIST'
-allowWrite が文字列|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":"/opt"}}}
-allowWrite に文字列でない要素|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":[1]}}}
-permissions.allow が文字列|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"allow":"Edit"}}
-allowWrite がオブジェクト|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":{"a":"/opt"}}}}
-permissions.allow がオブジェクト|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"allow":{"a":"Bash(ls)"}}}
-permissions.allow に文字列でない要素|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"allow":[{"Edit":"x"}]}}
+allowWrite is a string|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":"/opt"}}}
+element that is not a string in allowWrite|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":[1]}}}
+permissions.allow is a string|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"allow":"Edit"}}
+allowWrite is an object|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":{"a":"/opt"}}}}
+permissions.allow is an object|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"allow":{"a":"Bash(ls)"}}}
+element that is not a string in permissions.allow|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"allow":[{"Edit":"x"}]}}
 LIST
-# filesystem がオブジェクトでない形は、同じファイルに拒否の規則を足せない。拒否の規則はユーザー設定に置き、
-# 形の崩れた値はプロジェクトの設定に置いて、形の検査だけで拒否になることを確かめる。
+# When filesystem is not an object, the deny rules cannot be added to the same file. Put the deny rules in the user
+# settings and the malformed value in the project settings, and check that the form check alone denies.
 skill_settings "$SKILL_OK"
 mkdir -p "$SKILL_HOME/work/.claude"
 printf '%s\n' '{"sandbox":{"filesystem":[]}}' > "$SKILL_HOME/work/.claude/settings.json"
-assert_eq "問いのフック: 書き込みの許可の値の形が不正なら拒否する [プロジェクトの filesystem がオブジェクトでない]" deny \
+assert_eq "prompt hook: denies when a value of the write allowances is malformed [filesystem of the project is not an object]" deny \
     "$(skill_behavior "sh $SKILL_SCRIPT")"
 rm -f "$SKILL_HOME/work/.claude/settings.json"
-assert_eq "問いのフック: 形の崩れたプロジェクトの設定を消せば許可する" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
-# 相対パスの基準（プロジェクトの根と作業ディレクトリ）を、1 つずつ確かめる。値は、~/.claude と絶対パスを
-# 基準にするとスクリプトを含まない（ホームの親の .claude を指す）。作業ディレクトリとプロジェクトの根に
-# 違う値を渡し、1 つ目の組は根の基準でだけ、2 つ目の組は作業ディレクトリの基準でだけスクリプトを含む。
-# 両方に同じ値を渡すと、どの基準でも含まないため許可する。
+assert_eq "prompt hook: allows after the malformed project settings are removed" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+# Check the bases for relative paths (the project root and the working directory) one at a time. With ~/.claude and
+# absolute paths as the base, the values do not contain the script (they point to .claude in the parent of the
+# home). Pass different values for the working directory and the project root. The first pair contains the script
+# only with the root as the base, and the second pair only with the working directory as the base.
+# When both get the same value, no base contains the script, so the hook allows.
 while IFS='|' read -r label write allow; do
     [ -n "$label" ] || continue
     skill_write_settings "$write" "$allow"
-    assert_eq "問いのフック: プロジェクトの根を基準にして拒否する [$label]" deny \
+    assert_eq "prompt hook: denies with the project root as the base [$label]" deny \
         "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "$SKILL_HOME/work/sub")"
-    assert_eq "問いのフック: 作業ディレクトリを基準にして拒否する [$label]" deny \
+    assert_eq "prompt hook: denies with the working directory as the base [$label]" deny \
         "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub" "$SKILL_HOME/work")"
-    assert_eq "問いのフック: どの基準でもスクリプトを含まなければ許可する [$label]" allow \
+    assert_eq "prompt hook: allows when no base contains the script [$label]" allow \
         "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work" "$SKILL_HOME/work")"
 done <<'LIST'
-allowWrite の相対パス|["../../.claude/skills"]|[]
-allowWrite の ./ の相対パス|["./../../.claude/skills"]|[]
-allowWrite の / のパス|["/../../.claude/skills"]|[]
-Edit の相対パス|[]|["Edit(../../.claude/skills/**)"]
-Edit の ./ の相対パス|[]|["Edit(./../../.claude/skills/**)"]
-Edit の / のパス|[]|["Edit(/../../.claude/skills/**)"]
+relative path in allowWrite|["../../.claude/skills"]|[]
+relative path with ./ in allowWrite|["./../../.claude/skills"]|[]
+/ path in allowWrite|["/../../.claude/skills"]|[]
+relative path in Edit|[]|["Edit(../../.claude/skills/**)"]
+relative path with ./ in Edit|[]|["Edit(./../../.claude/skills/**)"]
+/ path in Edit|[]|["Edit(/../../.claude/skills/**)"]
 LIST
-# プロジェクトの設定の規則も見る。値は、作業ディレクトリ（work/sub）を基準にしたときだけスクリプトを含む。
+# Also check the rules of the project settings. The values contain the script only with the working directory
+# (work/sub) as the base.
 skill_settings "$SKILL_OK"
 mkdir -p "$SKILL_HOME/work/.claude"
 printf '%s\n' '{"sandbox":{"filesystem":{"allowWrite":["../../.claude/skills/demo"]}}}' > "$SKILL_HOME/work/.claude/settings.json"
-assert_eq "問いのフック: プロジェクトの allowWrite の相対パスがスクリプトを含むなら拒否する" deny \
+assert_eq "prompt hook: denies when a relative path in allowWrite of the project contains the script" deny \
     "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub" "$SKILL_HOME/work")"
 printf '%s\n' '{"permissions":{"allow":["Edit(/../../.claude/skills/**)"]}}' > "$SKILL_HOME/work/.claude/settings.json"
-assert_eq "問いのフック: プロジェクトの Edit の / のパスがスクリプトを含むなら拒否する" deny \
+assert_eq "prompt hook: denies when a / path in Edit of the project contains the script" deny \
     "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub" "$SKILL_HOME/work")"
 rm -f "$SKILL_HOME/work/.claude/settings.json"
-assert_eq "問いのフック: プロジェクトの設定を消せば許可する" allow \
+assert_eq "prompt hook: allows after the project settings are removed" allow \
     "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub" "$SKILL_HOME/work")"
-# シンボリックリンクを通した値は、解決の後でも比べる。
+# Values through a symlink are compared again after resolution.
 ln -s "$SKILL_HOME/.claude/skills" "$SKILL_HOME/skills-link"
 skill_write_settings '["~/skills-link/demo"]' '[]'
-assert_eq "問いのフック: シンボリックリンクを通した allowWrite でも拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: denies even an allowWrite through a symlink" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 skill_write_settings '[]' '["Edit(~/skills-link/demo/**)"]'
-assert_eq "問いのフック: シンボリックリンクを通した Edit の規則でも拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
-# 解決の後の比べも、大文字と小文字を区別しない。解決の前の文字列はスクリプトを含まず、解決の後に
-# 大文字と小文字だけが違うパスになる。
+assert_eq "prompt hook: denies even an Edit rule through a symlink" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+# The comparison after resolution also ignores case. The string before resolution does not contain the script, and
+# after resolution it becomes a path that differs only in case.
 skill_write_settings '["~/skills-link/demo/scripts/RUN.sh"]' '[]'
-assert_eq "問いのフック: 解決の後に大文字と小文字だけが違うスクリプトになる allowWrite でも拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: denies even an allowWrite that becomes the script differing only in case after resolution" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 rm -f "$SKILL_HOME/skills-link"
 skill_settings "$SKILL_OK"
-# スクリプトにハードリンクがあれば、別の名前から中身を書き換えられうるため許可しない。
+# If the script has a hard link, its content could be edited through another name, so do not allow.
 ln "$SKILL_SCRIPT" "$SKILL_HOME/run-hardlink.sh"
-assert_eq "問いのフック: スクリプトにハードリンクがあれば拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: denies when the script has a hard link" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 rm -f "$SKILL_HOME/run-hardlink.sh"
-assert_eq "問いのフック: ハードリンクを消せば許可する" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: allows after the hard link is removed" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
 
-# プロジェクトの設定は、cd したあとも根から読む。
+# The project settings are read from the root even after cd.
 mkdir -p "$SKILL_HOME/work/.claude"
 printf '%s\n' '{"sandbox":{"enabled":false}}' > "$SKILL_HOME/work/.claude/settings.local.json"
-assert_eq "問いのフック: プロジェクトの設定で無効なら拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
-assert_eq "問いのフック: サブディレクトリに cd しても根の設定を読む" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub")"
+assert_eq "prompt hook: denies when the project settings disable the sandbox" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: reads the settings of the root even after cd to a subdirectory" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub")"
 printf '%s\n' '{"sandbox":{"excludedCommands":["bash ~/.claude/skills/*"]}}' > "$SKILL_HOME/work/.claude/settings.local.json"
-assert_eq "問いのフック: プロジェクトの excludedCommands に一致しうるなら拒否する" deny "$(skill_behavior "bash ~/.claude/skills/demo/scripts/run.sh")"
+assert_eq "prompt hook: denies when excludedCommands of the project may match" deny "$(skill_behavior "bash ~/.claude/skills/demo/scripts/run.sh")"
 printf '%s\n' '{"sandbox":{"allowUnsandboxedCommands":true}}' > "$SKILL_HOME/work/.claude/settings.local.json"
-assert_eq "問いのフック: プロジェクトの設定で allowUnsandboxedCommands が true なら拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: denies when allowUnsandboxedCommands is true in the project settings" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 printf '%s\n' 'not json' > "$SKILL_HOME/work/.claude/settings.local.json"
-assert_eq "問いのフック: プロジェクトの設定を読めなければ拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: denies when the project settings cannot be read" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 rm -f "$SKILL_HOME/work/.claude/settings.local.json"
 mkdir -p "$SKILL_HOME/work/sub/.claude"
 printf '%s\n' '{"sandbox":{"enabled":false}}' > "$SKILL_HOME/work/sub/.claude/settings.json"
-assert_eq "問いのフック: cwd の設定も読む" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub")"
+assert_eq "prompt hook: also reads the settings of the cwd" deny "$(skill_behavior "sh $SKILL_SCRIPT" "$SKILL_HOME/work/sub")"
 rm -rf "$SKILL_HOME/work/sub/.claude"
-assert_eq "問いのフック: 設定を戻せば許可する" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: allows after the settings are restored" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
 
-# 管理設定に条件を破る値があれば拒否する。
+# Deny if the managed settings have a value that breaks the conditions.
 while IFS='|' read -r label file settings; do
     [ -n "$label" ] || continue
     printf '%s\n' "$settings" > "$SKILL_HOME/managed/$file"
-    assert_eq "問いのフック: 管理設定で拒否する [$label]" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: denies by the managed settings [$label]" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
     rm -f "$SKILL_HOME/managed/$file"
 done <<'LIST'
-managed-settings.json の enabled が false|managed-settings.json|{"sandbox":{"enabled":false}}
-managed-settings.json の allowUnsandboxedCommands が true|managed-settings.json|{"sandbox":{"allowUnsandboxedCommands":true}}
-managed-settings.json の failIfUnavailable が false|managed-settings.json|{"sandbox":{"failIfUnavailable":false}}
-managed-settings.d の excludedCommands|managed-settings.d/10-x.json|{"sandbox":{"excludedCommands":["sh *"]}}
-managed-settings.d の additionalDirectories|managed-settings.d/20-x.json|{"permissions":{"additionalDirectories":["~/.claude"]}}
-managed-settings.d の読めない設定|managed-settings.d/30-x.json|not json
+enabled is false in managed-settings.json|managed-settings.json|{"sandbox":{"enabled":false}}
+allowUnsandboxedCommands is true in managed-settings.json|managed-settings.json|{"sandbox":{"allowUnsandboxedCommands":true}}
+failIfUnavailable is false in managed-settings.json|managed-settings.json|{"sandbox":{"failIfUnavailable":false}}
+excludedCommands in managed-settings.d|managed-settings.d/10-x.json|{"sandbox":{"excludedCommands":["sh *"]}}
+additionalDirectories in managed-settings.d|managed-settings.d/20-x.json|{"permissions":{"additionalDirectories":["~/.claude"]}}
+unreadable settings in managed-settings.d|managed-settings.d/30-x.json|not json
 LIST
 printf '%s\n' '{"sandbox":{"enabled":true}}' > "$SKILL_HOME/managed/managed-settings.d/40-ok.json"
-assert_eq "問いのフック: 管理設定が条件を満たせば許可する" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
-# managed-settings.d を読めない、または一覧できないときは、読まない設定が残るため拒否する。
-# root は権限によらず読めるため、root では確かめない。
+assert_eq "prompt hook: allows when the managed settings meet the conditions" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+# When managed-settings.d cannot be read or listed, some settings stay unread, so deny.
+# root can read regardless of permissions, so this is not checked as root.
 if [ "$(id -u)" != 0 ]; then
     for mode in 000 300 600; do
         chmod "$mode" "$SKILL_HOME/managed/managed-settings.d"
-        assert_eq "問いのフック: managed-settings.d の権限が $mode なら拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+        assert_eq "prompt hook: denies when the permissions of managed-settings.d are $mode" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
         chmod 755 "$SKILL_HOME/managed/managed-settings.d"
     done
 fi
 rm -f "$SKILL_HOME/managed/managed-settings.d/40-ok.json"
 rmdir "$SKILL_HOME/managed/managed-settings.d"
 : > "$SKILL_HOME/managed/managed-settings.d"
-assert_eq "問いのフック: managed-settings.d がフォルダでなければ拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: denies when managed-settings.d is not a folder" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 rm -f "$SKILL_HOME/managed/managed-settings.d"
 mkdir "$SKILL_HOME/managed/managed-settings.d"
 
-# HOME がシンボリックリンクの下にあっても、ホームより下にリンクがなければ許可する。
+# Even if HOME is under a symlink, allow when there is no link below the home.
 ln -s "$SKILL_HOME" "$SKILL_HOME/../$(basename "$SKILL_HOME")-link"
 LINK_HOME="$(dirname "$SKILL_HOME")/$(basename "$SKILL_HOME")-link"
-assert_eq "問いのフック: HOME がシンボリックリンクの下でも許可する" allow \
+assert_eq "prompt hook: allows even when HOME is under a symlink" allow \
     "$(skill_behavior "sh ~/.claude/skills/demo/scripts/run.sh" "$SKILL_HOME/work" "$SKILL_HOME/work" "$LINK_HOME")"
-assert_eq "問いのフック: HOME がシンボリックリンクの下でも、実体の作業ディレクトリの中なら拒否する" deny \
+assert_eq "prompt hook: denies inside the working directory at the real path even when HOME is under a symlink" deny \
     "$(skill_behavior "sh ~/.claude/skills/demo/scripts/run.sh" "$SKILL_HOME/.claude" "$SKILL_HOME/work" "$LINK_HOME")"
-assert_eq "問いのフック: HOME がシンボリックリンクの下でも、リンクの側の作業ディレクトリの中なら拒否する" deny \
+assert_eq "prompt hook: denies inside the working directory on the link side even when HOME is under a symlink" deny \
     "$(skill_behavior "sh $SKILL_SCRIPT" "$LINK_HOME/.claude" "$SKILL_HOME/work" "$SKILL_HOME")"
 rm -f "$LINK_HOME"
 
-# スクリプトか実体のパスに ASCII 以外の文字（0x80 以上のバイト）があれば、ほかの条件を満たしても拒否する。
-# 解決の後の比べは ASCII の大文字と小文字だけをそろえ、ASCII 以外の大文字と小文字や Unicode の正規化の違いは
-# そろえないためである（lib.sh の sa_lower の説明）。ホームはどれも SKILL_HOME の下に作り、末尾の後始末で消す。
-# 第 1 引数はホームのフォルダの名前である。ホームを作り、実体のパスを出力する。
+# If the path of the script or its real path has characters other than ASCII (bytes 0x80 or above), deny even when
+# the other conditions are met. The comparison after resolution matches only ASCII upper and lower case. It does
+# not match non-ASCII upper and lower case or differences in Unicode normalization (see the description of sa_lower
+# in lib.sh). Every home is created under SKILL_HOME and removed in the cleanup at the end.
+# Argument 1 is the name of the home folder. Create the home and print its real path.
 make_skill_home() {
     mkdir -p "$SKILL_HOME/$1/.claude/skills/demo/scripts" "$SKILL_HOME/$1/work"
     : > "$SKILL_HOME/$1/.claude/skills/demo/scripts/run.sh"
     skill_write_with_deny "$SKILL_OK" "$SKILL_HOME/$1/.claude/settings.json"
     CDPATH='' cd -P -- "$SKILL_HOME/$1" && pwd -P
 }
-# 第 1 引数はホームである。スクリプトを ~ の形で呼び、作業ディレクトリとプロジェクトの根はホームの work とする。
+# Argument 1 is the home. Call the script in the ~ form, and use work in the home as the working directory and the
+# project root.
 home_behavior() {
     skill_behavior "sh ~/.claude/skills/demo/scripts/run.sh" "$1/work" "$1/work" "$1"
 }
 NFC_HOME=$(make_skill_home "home-é")
 NFD_HOME=$(make_skill_home "$(printf 'home-e\314\201')")
 ASCII_HOME=$(make_skill_home home-ascii)
-assert_eq "問いのフック: ASCII 以外の文字（NFC の é）を含むホームの下のスクリプトは拒否する" deny "$(home_behavior "$NFC_HOME")"
-assert_eq "問いのフック: ASCII 以外の文字（NFD の é）を含むホームの下のスクリプトは拒否する" deny "$(home_behavior "$NFD_HOME")"
-# HOME は ASCII だけで、実体が ASCII 以外の文字を含む場所にある。
+assert_eq "prompt hook: denies a script under a home with characters other than ASCII (NFC é)" deny "$(home_behavior "$NFC_HOME")"
+assert_eq "prompt hook: denies a script under a home with characters other than ASCII (NFD é)" deny "$(home_behavior "$NFD_HOME")"
+# HOME is ASCII only, and its real path is in a place with characters other than ASCII.
 ln -s "$NFC_HOME" "$SKILL_HOME/ascii-link"
-assert_eq "問いのフック: 実体のパスが ASCII 以外の文字を含むスクリプトは拒否する" deny \
+assert_eq "prompt hook: denies a script whose real path has characters other than ASCII" deny \
     "$(skill_behavior "sh ~/.claude/skills/demo/scripts/run.sh" "$NFC_HOME/work" "$NFC_HOME/work" "$SKILL_HOME/ascii-link")"
-assert_eq "問いのフック: ASCII だけのパスなら、ほかの条件を満たせば許可する" allow "$(home_behavior "$ASCII_HOME")"
-# ASCII 以外かの判定と小文字にする処理は、外の道具を使わない。以前は tr を使い、tr -d の失敗で「ASCII だけ」に
-# 倒れたり、tr 'A-Z' 'a-z' の 2 回目以降の失敗で許可したりした。tr をすべての呼び出しで失敗させる場合と、
-# 2 回目以降だけ失敗させる場合の両方で、判定が変わらないことを確かめる（tr を使う形に戻す退行を捕まえる）。
-# tr を使う処理の失敗そのものは、tests/test_faults.sh が lib.sh の関数を失敗させて確かめる。
+assert_eq "prompt hook: allows a path of only ASCII when the other conditions are met" allow "$(home_behavior "$ASCII_HOME")"
+# The check for characters other than ASCII and the lowercasing do not use outside tools. They used tr before. A
+# failure of tr -d made the result fall to ASCII only, and a failure of tr 'A-Z' 'a-z' from the second call on
+# allowed. Check that the result does not change both when tr fails on every call and when it fails only from the
+# second call on (this catches a regression back to the form that uses tr).
+# Failures of the code that uses tr are checked by tests/test_faults.sh, which makes the functions of lib.sh fail.
 mkdir -p "$SKILL_HOME/fake-bin"
 fault_tool "$SKILL_HOME/fake-bin" tr
 for from in 1 2; do
-    assert_eq "問いのフック: tr が $from 回目から失敗しても、ASCII 以外の文字を含むホームの下のスクリプトは拒否する（tr を使う形に戻す退行を捕まえる）" deny \
+    assert_eq "prompt hook: denies a script under a home with characters other than ASCII even when tr fails from call $from on (catches a regression back to tr)" deny \
         "$(PATH="$SKILL_HOME/fake-bin:$PATH"; export PATH; fault_once "$from" "$FAULT_NEVER" home_behavior "$NFC_HOME")"
-    assert_eq "問いのフック: tr が $from 回目から失敗しても、ASCII だけのパスなら許可する（tr を使う形に戻す退行を捕まえる）" allow \
+    assert_eq "prompt hook: allows a path of only ASCII even when tr fails from call $from on (catches a regression back to tr)" allow \
         "$(PATH="$SKILL_HOME/fake-bin:$PATH"; export PATH; fault_once "$from" "$FAULT_NEVER" home_behavior "$ASCII_HOME")"
 done
-assert_eq "問いのフック: tr を 1 回も呼ばない" 0 "$(PATH="$SKILL_HOME/fake-bin:$PATH"; export PATH; fault_calls home_behavior "$ASCII_HOME")"
+assert_eq "prompt hook: never calls tr" 0 "$(PATH="$SKILL_HOME/fake-bin:$PATH"; export PATH; fault_calls home_behavior "$ASCII_HOME")"
 
-# excludedCommands のパターンの最初の語が、インタープリタの名前に一致しうれば拒否する。Claude Code が
-# パターンを完全一致で比べるか前方一致で比べるかを確かめていないため、「python3」のような語だけのパターンも、
-# 引数のあるコマンドに一致しうるものとして扱う。以前は、パターン全体を完全一致の正規表現にして比べ、許可した。
+# Deny if the first word of a pattern of excludedCommands can match the interpreter name. It is not confirmed
+# whether Claude Code compares patterns by exact match or by prefix, so a pattern of only a word, such as python3,
+# is also treated as one that can match a command with arguments. Before, the hook turned the whole pattern into a
+# regular expression for an exact match, compared with it, and allowed.
 while IFS='|' read -r label excluded command expected; do
     [ -n "$label" ] || continue
     skill_settings "{\"sandbox\":{\"enabled\":true,\"failIfUnavailable\":true,\"allowUnsandboxedCommands\":false,\"excludedCommands\":$excluded}}"
-    assert_eq "問いのフック: excludedCommands の最初の語 [$label]" "$expected" "$(skill_behavior "$command")"
+    assert_eq "prompt hook: first word of excludedCommands [$label]" "$expected" "$(skill_behavior "$command")"
 done <<'LIST'
-python3 だけ|["python3"]|python3 ~/.claude/skills/demo/scripts/sub/tool.py candidates|deny
-sh だけ|["sh"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-bash だけ|["bash"]|bash ~/.claude/skills/demo/scripts/run.sh|deny
-ほかの引数のパターン|["sh ~/other"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-大文字と小文字だけが違う|["SH"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-前の空白|["  sh"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-絶対パスの語|["/bin/sh"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-語の中の *|["py*"]|python3 ~/.claude/skills/demo/scripts/sub/tool.py|deny
-語の中の ?|["ba?h"]|bash ~/.claude/skills/demo/scripts/run.sh|deny
-* だけ|["*"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-[ を含む語|["[s]h"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-空のパターン|[""]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-旧い形|["python3:*"]|python3 ~/.claude/skills/demo/scripts/sub/tool.py|deny
-ほかのインタープリタの語|["bash"]|sh ~/.claude/skills/demo/scripts/run.sh|allow
-ほかの道具の語|["gh pr view *", "shellcheck"]|sh ~/.claude/skills/demo/scripts/run.sh|allow
-語の一部だけが同じ|["python3.12"]|python3 ~/.claude/skills/demo/scripts/sub/tool.py|allow
-{ を含む語|["{s}h"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-\ を含む語|["s\\h"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-引用符で囲んだ語|["\"sh\" *"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-改行で区切った語|["sh\n*"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
-コマンド全体に一致しうる（最初の語は一致しない）|["*run.sh"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+only python3|["python3"]|python3 ~/.claude/skills/demo/scripts/sub/tool.py candidates|deny
+only sh|["sh"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+only bash|["bash"]|bash ~/.claude/skills/demo/scripts/run.sh|deny
+pattern with other arguments|["sh ~/other"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+differs only in case|["SH"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+leading space|["  sh"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+word that is an absolute path|["/bin/sh"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+* in the word|["py*"]|python3 ~/.claude/skills/demo/scripts/sub/tool.py|deny
+? in the word|["ba?h"]|bash ~/.claude/skills/demo/scripts/run.sh|deny
+only *|["*"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+word with [|["[s]h"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+empty pattern|[""]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+old form|["python3:*"]|python3 ~/.claude/skills/demo/scripts/sub/tool.py|deny
+word of another interpreter|["bash"]|sh ~/.claude/skills/demo/scripts/run.sh|allow
+words of other tools|["gh pr view *", "shellcheck"]|sh ~/.claude/skills/demo/scripts/run.sh|allow
+only part of the word is the same|["python3.12"]|python3 ~/.claude/skills/demo/scripts/sub/tool.py|allow
+word with {|["{s}h"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+word with \|["s\\h"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+quoted word|["\"sh\" *"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+words separated by a newline|["sh\n*"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
+may match the whole command (the first word does not match)|["*run.sh"]|sh ~/.claude/skills/demo/scripts/run.sh|deny
 LIST
 skill_settings "$SKILL_OK"
 
-# インタープリタは PATH から探されるため、PATH の先頭からインタープリタが見つかるディレクトリまでと、
-# インタープリタの実体が、書き換えられる場所（ここでは作業ディレクトリ）にあれば拒否する。以前は、
-# スクリプトの場所だけを確かめ、作業ディレクトリに置いた sh も許可した。
+# The interpreter is found in PATH, so deny if the directories from the start of PATH up to the one where the
+# interpreter is found, or the real path of the interpreter, are in a place that can be edited (here the working
+# directory). Before, the hook checked only the location of the script, and also allowed an sh placed in the
+# working directory.
 mkdir -p "$SKILL_HOME/work/bin" "$SKILL_HOME/work/empty-bin" "$SKILL_HOME/safe-bin" "$SKILL_HOME/link-bin" "$SKILL_HOME/no-sh" \
     "$SKILL_HOME/noexec-bin"
 : > "$SKILL_HOME/noexec-bin/sh"
@@ -542,15 +552,15 @@ printf '#!/bin/sh\nexit 0\n' > "$SKILL_HOME/work/bin/sh"
 chmod +x "$SKILL_HOME/work/bin/sh"
 cp "$SKILL_HOME/work/bin/sh" "$SKILL_HOME/safe-bin/sh"
 ln -s "$SKILL_HOME/work/bin/sh" "$SKILL_HOME/link-bin/sh"
-# jq と sh のほかの道具は、元の PATH から探させる。
+# Find jq and the tools other than sh in the original PATH.
 JQ_DIR=$(command -v jq)
 JQ_DIR=${JQ_DIR%/*}
-# sh のほかの、フックが使う道具だけを置いたディレクトリ。
+# A directory with only the tools that the hook uses, other than sh.
 mkdir -p "$SKILL_HOME/tools"
 for tool in cat find jq readlink; do
     ln -s "$(command -v "$tool")" "$SKILL_HOME/tools/$tool"
 done
-# 第 1 引数は PATH、第 2 引数はコマンドである。
+# Argument 1 is PATH, and argument 2 is the command.
 skill_path_behavior() {
     skill_request "$2" | HOME=$SKILL_HOME CLAUDE_PROJECT_DIR=$SKILL_HOME/work PATH=$1 \
         SANDBOX_ALLOW_EXTRA_MANAGED_DIR=$SKILL_HOME/managed "$TEST_SHELL" "$PROMPT_HOOK" \
@@ -558,66 +568,67 @@ skill_path_behavior() {
 }
 while IFS='|' read -r label path expected; do
     [ -n "$label" ] || continue
-    assert_eq "問いのフック: インタープリタの場所 [$label]" "$expected" "$(skill_path_behavior "$path" "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: location of the interpreter [$label]" "$expected" "$(skill_path_behavior "$path" "sh $SKILL_SCRIPT")"
 done <<LIST
-作業ディレクトリの sh が先に見つかる|$SKILL_HOME/work/bin:$PATH|deny
-見つかる前に作業ディレクトリがある（後から sh を置ける）|$SKILL_HOME/work/empty-bin:$PATH|deny
-書き換えられない場所の sh の実体が作業ディレクトリにある|$SKILL_HOME/link-bin:$PATH|deny
-相対パスの部分が先にある|bin:$PATH|deny
-空の部分がある|:$PATH|deny
-sh が見つからない|$SKILL_HOME/no-sh:$SKILL_HOME/tools|deny
-書き換えられない場所の sh が先に見つかる|$SKILL_HOME/safe-bin:$PATH|allow
-作業ディレクトリが sh の見つかる場所より後にある|${SYSTEM_SH%/*}:$SKILL_HOME/work/bin:$PATH|allow
-見つかる場所より後ろの相対パスの部分は調べない|${SYSTEM_SH%/*}:bin:$PATH|allow
-実行できない sh は飛ばす|$SKILL_HOME/noexec-bin:$PATH|allow
-作業ディレクトリへのシンボリックリンクのディレクトリが先にある|$SKILL_HOME/dir-link:$PATH|deny
-末尾の空の部分がある|$PATH:|deny
-途中の空の部分がある|${SYSTEM_SH%/*}::$PATH|deny
-/System/Volumes/Data の下のディレクトリが先にある|/System/Volumes/Data${SYSTEM_SH%/*}:$PATH|deny
+sh in the working directory is found first|$SKILL_HOME/work/bin:$PATH|deny
+working directory before the found place (sh can be put there later)|$SKILL_HOME/work/empty-bin:$PATH|deny
+real path of sh in a place that cannot be edited is in the working directory|$SKILL_HOME/link-bin:$PATH|deny
+relative part comes first|bin:$PATH|deny
+empty part|:$PATH|deny
+sh not found|$SKILL_HOME/no-sh:$SKILL_HOME/tools|deny
+sh in a place that cannot be edited is found first|$SKILL_HOME/safe-bin:$PATH|allow
+working directory after the place where sh is found|${SYSTEM_SH%/*}:$SKILL_HOME/work/bin:$PATH|allow
+relative part after the found place is not checked|${SYSTEM_SH%/*}:bin:$PATH|allow
+sh that cannot be run is skipped|$SKILL_HOME/noexec-bin:$PATH|allow
+directory that is a symlink to the working directory comes first|$SKILL_HOME/dir-link:$PATH|deny
+trailing empty part|$PATH:|deny
+empty part in the middle|${SYSTEM_SH%/*}::$PATH|deny
+directory under /System/Volumes/Data comes first|/System/Volumes/Data${SYSTEM_SH%/*}:$PATH|deny
 LIST
-assert_eq "問いのフック: インタープリタの場所 [制御文字を含む]" deny \
+assert_eq "prompt hook: location of the interpreter [contains a control character]" deny \
     "$(skill_path_behavior "$(printf '%s\001:%s' "$SKILL_HOME/safe-bin" "$PATH")" "sh $SKILL_SCRIPT")"
-# PATH のディレクトリは、作業ディレクトリのほかの書き換えられる場所とも比べる。
+# Directories of PATH are also compared with the places other than the working directory that can be edited.
 mkdir -p "$SKILL_HOME/wbin"
 while IFS='|' read -r label settings; do
     [ -n "$label" ] || continue
     skill_settings "$settings"
-    assert_eq "問いのフック: インタープリタの場所 [$label]" deny "$(skill_path_behavior "$SKILL_HOME/wbin:$PATH" "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: location of the interpreter [$label]" deny "$(skill_path_behavior "$SKILL_HOME/wbin:$PATH" "sh $SKILL_SCRIPT")"
 done <<'LIST'
-allowWrite の中のディレクトリが先にある|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":["~/wbin"]}}}
-additionalDirectories の中のディレクトリが先にある|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/wbin"]}}
-Edit の規則の中のディレクトリが先にある|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"allow":["Edit(~/wbin/**)"]}}
+directory inside allowWrite comes first|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":["~/wbin"]}}}
+directory inside additionalDirectories comes first|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"additionalDirectories":["~/wbin"]}}
+directory inside an Edit rule comes first|{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false},"permissions":{"allow":["Edit(~/wbin/**)"]}}
 LIST
 skill_settings "$SKILL_OK"
-assert_eq "問いのフック: インタープリタの場所 [書き換えられる場所でなければ、同じディレクトリでも許可する]" allow \
+assert_eq "prompt hook: location of the interpreter [allows the same directory when it is not a place that can be edited]" allow \
     "$(skill_path_behavior "$SKILL_HOME/wbin:$PATH" "sh $SKILL_SCRIPT")"
 rmdir "$SKILL_HOME/wbin"
 if [ "$(id -u)" != 0 ]; then
     chmod 000 "$SKILL_HOME/no-sh"
-    assert_eq "問いのフック: インタープリタの場所 [検索できないディレクトリが先にある]" deny \
+    assert_eq "prompt hook: location of the interpreter [a directory that cannot be searched comes first]" deny \
         "$(skill_path_behavior "$SKILL_HOME/no-sh:$PATH" "sh $SKILL_SCRIPT")"
-    assert_eq "問いのフック: インタープリタの場所 [検索できないディレクトリが見つかる場所より後ろにある]" allow \
+    assert_eq "prompt hook: location of the interpreter [a directory that cannot be searched comes after the place where sh is found]" allow \
         "$(skill_path_behavior "${SYSTEM_SH%/*}:$SKILL_HOME/no-sh:$PATH" "sh $SKILL_SCRIPT")"
     chmod 755 "$SKILL_HOME/no-sh"
 fi
-# python3 と bash も同じく探す。
+# python3 and bash are found in the same way.
 mkdir -p "$SKILL_HOME/work/py-bin"
 printf '#!/bin/sh\nexit 0\n' > "$SKILL_HOME/work/py-bin/python3"
 cp "$SKILL_HOME/work/py-bin/python3" "$SKILL_HOME/work/py-bin/bash"
 chmod +x "$SKILL_HOME/work/py-bin/python3" "$SKILL_HOME/work/py-bin/bash"
-assert_eq "問いのフック: インタープリタの場所 [作業ディレクトリの python3]" deny \
+assert_eq "prompt hook: location of the interpreter [python3 in the working directory]" deny \
     "$(skill_path_behavior "$SKILL_HOME/work/py-bin:$PATH" "python3 ~/.claude/skills/demo/scripts/sub/tool.py")"
-assert_eq "問いのフック: インタープリタの場所 [作業ディレクトリの bash]" deny \
+assert_eq "prompt hook: location of the interpreter [bash in the working directory]" deny \
     "$(skill_path_behavior "$SKILL_HOME/work/py-bin:$PATH" "bash $SKILL_SCRIPT")"
 rm -rf "$SKILL_HOME/work/bin" "$SKILL_HOME/work/empty-bin" "$SKILL_HOME/work/py-bin" "$SKILL_HOME/safe-bin" \
     "$SKILL_HOME/link-bin" "$SKILL_HOME/no-sh" "$SKILL_HOME/tools" "$SKILL_HOME/noexec-bin" "$SKILL_HOME/dir-link"
 
-# ユーザー設定か管理設定に、~/.claude/skills へのサンドボックスの書き込みの拒否（denyWrite）と、Edit の権限の
-# 拒否の両方がなければ拒否する。拒否の規則は、フックから見えない経路（--add-dir、--settings など）が足す許可より
-# 優先されるためである。値は「~」の形で、決まった書き方のものだけを数える。
+# Deny unless the user settings or the managed settings have both a sandbox write deny (denyWrite) for
+# ~/.claude/skills and an Edit permission deny. Deny rules take precedence over allowances that routes the hook
+# cannot see (such as --add-dir and --settings) add. Only values in the ~ form, written in the fixed way, are
+# counted.
 printf '%s\n' "$SKILL_OK" > "$SKILL_HOME/.claude/settings.json"
-assert_eq "問いのフック: 拒否の規則がなければ拒否する" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
-# 第 1 引数は denyWrite の配列、第 2 引数は permissions.deny の配列である。ユーザー設定に書く。
+assert_eq "prompt hook: denies without the deny rules" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+# Argument 1 is the denyWrite array, and argument 2 is the permissions.deny array. Write them to the user settings.
 skill_deny_settings() {
     jq -cn --argjson write "$1" --argjson deny "$2" \
         '{sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: {denyWrite: $write}},
@@ -626,76 +637,78 @@ skill_deny_settings() {
 while IFS='|' read -r label write deny expected; do
     [ -n "$label" ] || continue
     skill_deny_settings "$write" "$deny"
-    assert_eq "問いのフック: ユーザー設定の拒否の規則 [$label]" "$expected" "$(skill_behavior "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: deny rules of the user settings [$label]" "$expected" "$(skill_behavior "sh $SKILL_SCRIPT")"
 done <<LIST
-両方がある|["~/.claude/skills"]|["Edit(~/.claude/skills/**)"]|allow
-親の ~/.claude|["~/.claude"]|["Edit(~/.claude/**)"]|allow
-ホーム|["~"]|["Edit(~/**)"]|allow
-末尾の / つき|["~/.claude/skills/"]|["Bash(git push *)", "Edit(~/.claude/skills/**)"]|allow
-denyWrite だけ|["~/.claude/skills"]|[]|deny
-Edit の拒否だけ|[]|["Edit(~/.claude/skills/**)"]|deny
-denyWrite がほかのスキル|["~/.claude/skills/other"]|["Edit(~/.claude/skills/**)"]|deny
-Edit の拒否がほかのスキル|["~/.claude/skills"]|["Edit(~/.claude/skills/other/**)"]|deny
-denyWrite が絶対パス（数えない）|["$SKILL_HOME/.claude/skills"]|["Edit(~/.claude/skills/**)"]|deny
-denyWrite のワイルドカード（数えない）|["~/.claude/skills/**"]|["Edit(~/.claude/skills/**)"]|deny
-Edit の拒否が /** のない形（数えない）|["~/.claude/skills"]|["Edit(~/.claude/skills)"]|deny
-Edit の拒否のツールの名前が小文字（数えない）|["~/.claude/skills"]|["edit(~/.claude/skills/**)"]|deny
-Write の拒否（数えない）|["~/.claude/skills"]|["Write(~/.claude/skills/**)"]|deny
+both present|["~/.claude/skills"]|["Edit(~/.claude/skills/**)"]|allow
+parent ~/.claude|["~/.claude"]|["Edit(~/.claude/**)"]|allow
+home|["~"]|["Edit(~/**)"]|allow
+with a trailing /|["~/.claude/skills/"]|["Bash(git push *)", "Edit(~/.claude/skills/**)"]|allow
+only denyWrite|["~/.claude/skills"]|[]|deny
+only the Edit deny|[]|["Edit(~/.claude/skills/**)"]|deny
+denyWrite is another skill|["~/.claude/skills/other"]|["Edit(~/.claude/skills/**)"]|deny
+Edit deny is another skill|["~/.claude/skills"]|["Edit(~/.claude/skills/other/**)"]|deny
+denyWrite is an absolute path (not counted)|["$SKILL_HOME/.claude/skills"]|["Edit(~/.claude/skills/**)"]|deny
+wildcard in denyWrite (not counted)|["~/.claude/skills/**"]|["Edit(~/.claude/skills/**)"]|deny
+Edit deny without /** (not counted)|["~/.claude/skills"]|["Edit(~/.claude/skills)"]|deny
+lowercase tool name in the Edit deny (not counted)|["~/.claude/skills"]|["edit(~/.claude/skills/**)"]|deny
+Write deny (not counted)|["~/.claude/skills"]|["Write(~/.claude/skills/**)"]|deny
 LIST
 printf '%s\n' "$SKILL_OK" > "$SKILL_HOME/.claude/settings.json"
 mkdir -p "$SKILL_HOME/work/.claude"
 printf '%s\n' "$SKILL_DENY" > "$SKILL_HOME/work/.claude/settings.json"
-assert_eq "問いのフック: プロジェクトの設定だけの拒否の規則は数えない" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: does not count deny rules only in the project settings" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 rm -f "$SKILL_HOME/work/.claude/settings.json"
-# テストのための管理設定（環境変数で指す場所）の規則も数えない。環境変数で指せる場所の規則で、条件を
-# 満たせないようにするためである。決まった場所の管理設定を数えることは、テストでは書き込めないため確かめない。
+# Rules in the managed settings for tests (the place an environment variable points to) are not counted either.
+# This is so that rules in a place an environment variable can point to cannot meet the condition. Counting the
+# managed settings in the fixed place is not checked, because tests cannot write there.
 printf '%s\n' "$SKILL_DENY" > "$SKILL_HOME/managed/managed-settings.d/50-deny.json"
-assert_eq "問いのフック: テストのための管理設定の拒否の規則は数えない" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: does not count deny rules in the managed settings for tests" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 printf '%s\n' "$SKILL_DENY" > "$SKILL_HOME/managed/managed-settings.json"
-assert_eq "問いのフック: テストのための管理設定の managed-settings.json の拒否の規則も数えない" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: does not count deny rules in managed-settings.json of the managed settings for tests either" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
 rm -f "$SKILL_HOME/managed/managed-settings.d/50-deny.json" "$SKILL_HOME/managed/managed-settings.json"
 skill_settings "$SKILL_OK"
 while IFS='|' read -r label settings; do
     [ -n "$label" ] || continue
     mkdir -p "$SKILL_HOME/work/.claude"
     printf '%s\n' "$settings" > "$SKILL_HOME/work/.claude/settings.json"
-    assert_eq "問いのフック: 拒否の規則の値の形が不正なら拒否する [$label]" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: denies when a value of the deny rules is malformed [$label]" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
     rm -f "$SKILL_HOME/work/.claude/settings.json"
 done <<'LIST'
-denyWrite が文字列|{"sandbox":{"filesystem":{"denyWrite":"~/.claude/skills"}}}
-permissions.deny に文字列でない要素|{"permissions":{"deny":[1]}}
+denyWrite is a string|{"sandbox":{"filesystem":{"denyWrite":"~/.claude/skills"}}}
+element that is not a string in permissions.deny|{"permissions":{"deny":[1]}}
 LIST
-assert_eq "問いのフック: 拒否の規則を戻せば許可する" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: allows after the deny rules are restored" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
 
-# 標準の設定（config/base.json）だけで、許可の条件を満たす。
+# The base settings (config/base.json) alone meet the conditions to allow.
 skill_settings "$(cat config/base.json)"
-assert_eq "問いのフック: 標準の設定だけで、スキルのスクリプトを許可する" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: allows a skill script with the base settings alone" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
 printf '%s\n' "$(cat config/base.json)" > "$SKILL_HOME/.claude/settings.json"
-assert_eq "問いのフック: 標準の設定には、拒否の規則が入っている（足さずに許可する）" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
+assert_eq "prompt hook: the base settings contain the deny rules (allows without adding them)" allow "$(skill_behavior "sh $SKILL_SCRIPT")"
 skill_settings "$SKILL_OK"
 
-# インタープリタが読み込むファイルや探す場所を変える環境変数が、フックの環境か設定の env にあれば拒否する。
-# DYLD_* は確かめない。macOS の SIP は、保護された /bin/sh や /bin/zsh を起動するときに DYLD_* を環境から外すため、
-# フックにも、Bash のツールのシェルの子にも渡らない。
+# Deny if an environment variable that changes the files the interpreter loads or the places it searches is in the
+# environment of the hook or in the env of the settings. DYLD_* is not checked. macOS SIP removes DYLD_* from the
+# environment when it starts the protected /bin/sh or /bin/zsh, so it reaches neither the hook nor the children
+# of the shell of the Bash tool.
 for name in BASH_ENV ENV PYTHONPATH PYTHONSTARTUP LD_PRELOAD SHELLOPTS; do
-    assert_eq "問いのフック: フックの環境に $name があれば拒否する" deny \
+    assert_eq "prompt hook: denies when $name is in the environment of the hook" deny \
         "$(skill_request "sh $SKILL_SCRIPT" | env "$name=/x" HOME=$SKILL_HOME CLAUDE_PROJECT_DIR=$SKILL_HOME/work \
             SANDBOX_ALLOW_EXTRA_MANAGED_DIR=$SKILL_HOME/managed "$TEST_SHELL" "$PROMPT_HOOK" | jq -r .hookSpecificOutput.decision.behavior)"
 done
 while IFS='|' read -r label env expected; do
     [ -n "$label" ] || continue
     skill_settings "{\"sandbox\":{\"enabled\":true,\"failIfUnavailable\":true,\"allowUnsandboxedCommands\":false},\"env\":$env}"
-    assert_eq "問いのフック: 設定の env [$label]" "$expected" "$(skill_behavior "sh $SKILL_SCRIPT")"
+    assert_eq "prompt hook: env of the settings [$label]" "$expected" "$(skill_behavior "sh $SKILL_SCRIPT")"
 done <<'LIST'
 BASH_ENV|{"BASH_ENV":"/tmp/x"}|deny
 PYTHONPATH|{"PYTHONPATH":""}|deny
 PATH|{"PATH":"/usr/bin:/bin"}|deny
-ほかの変数|{"FOO":"1"}|allow
-オブジェクトでない|["BASH_ENV"]|deny
+another variable|{"FOO":"1"}|allow
+not an object|["BASH_ENV"]|deny
 LIST
 skill_settings "$SKILL_OK"
 
 output=$(jq -cn --arg command "sh $SKILL_SCRIPT" '{tool_name: "Bash", permission_mode: "default", cwd: "/w", tool_input: {command: $command}}' \
     | HOME=$SKILL_HOME CLAUDE_PROJECT_DIR=$SKILL_HOME/work "$TEST_SHELL" "$PROMPT_HOOK")
-assert_empty "問いのフック: 自動承認でないモードではスキルのスクリプトにも何もしない" "$output"
+assert_empty "prompt hook: does nothing for a skill script either in modes other than auto mode" "$output"
 rm -rf "$SKILL_HOME"

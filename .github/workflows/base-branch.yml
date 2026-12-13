@@ -1,0 +1,30 @@
+# Limit PRs to main to those from develop (releases) or fix/ (hotfixes) of this repository.
+# Also run on edited, to check when the base is changed to main later.
+name: base-branch
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  base-branch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the base of the PR
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          [ "$BASE" = main ] || exit 0
+          if [ "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then
+            case "$HEAD" in
+              develop | fix/*) exit 0 ;;
+            esac
+          fi
+          echo "::error::Only develop or a fix/ branch of this repository can open a PR to main. Change the base to develop (docs/release.md)"
+          exit 1

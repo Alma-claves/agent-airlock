@@ -1,18 +1,18 @@
-# config/ の設定の見本を検査する。tests/run.sh から読み込まれる。
+# Check the sample settings in config/. Loaded by tests/run.sh.
 
 REQUIRED_PROFILES="node python go jvm docker macos local-server"
 
-if [ -f config/base.json ]; then pass; else fail "config/base.json がある"; fi
+if [ -f config/base.json ]; then pass; else fail "config/base.json exists"; fi
 
 for profile in $REQUIRED_PROFILES; do
     if [ -f "config/profiles/$profile.json" ]; then
         pass
     else
-        fail "プロファイル $profile がある"
+        fail "profile $profile exists"
     fi
 done
 
-# `git <操作>` の deny には、`git -C <パス> <操作>` を止める `git * <操作>` の形が要る。
+# A deny for `git <operation>` needs the form `git * <operation>`, which blocks `git -C <path> <operation>`.
 GIT_FORM_FILTER='
   (.permissions.deny // []) as $deny
   | $deny[]
@@ -22,7 +22,7 @@ GIT_FORM_FILTER='
   | select(($deny | index($wide)) | not)
   | $rule'
 
-# excludedCommands は外で動くので、同じファイルの allow か deny で扱いを決める。
+# excludedCommands run outside the sandbox, so an allow or deny in the same file decides how they are handled.
 EXCLUDED_FILTER='
   ((.permissions.allow // []) + (.permissions.deny // [])) as $rules
   | (.sandbox.excludedCommands // [])[]
@@ -31,24 +31,24 @@ EXCLUDED_FILTER='
   | select(any($rules[]; startswith($prefix)) | not)
   | $pattern'
 
-# 通信先に、ワイルドカードは置かない。
+# Do not put wildcards in the hosts.
 DOMAIN_FILTER='(.sandbox.network.allowedDomains // [])[] | select(contains("*"))'
 
-# 承認を挟む設定は置かない。
+# Do not put settings that ask for approval.
 ASK_FILTER='(.permissions.ask // [])[]'
 
 for file in config/base.json config/profiles/*.json; do
     [ -f "$file" ] || continue
-    if jq empty "$file" 2>/dev/null; then pass; else fail "$file は JSON として正しい"; continue; fi
-    assert_empty "$file: deny に git * の形が揃っている" "$(jq -r "$GIT_FORM_FILTER" "$file")"
-    assert_empty "$file: excludedCommands に allow か deny がある" "$(jq -r "$EXCLUDED_FILTER" "$file")"
-    assert_empty "$file: 通信先にワイルドカードがない" "$(jq -r "$DOMAIN_FILTER" "$file")"
-    assert_empty "$file: permissions.ask がない" "$(jq -r "$ASK_FILTER" "$file")"
-    assert_empty "$file: 個人のホームの絶対パスがない" "$(grep -nE '/Users/|/home/' "$file")"
+    if jq empty "$file" 2>/dev/null; then pass; else fail "$file is valid JSON"; continue; fi
+    assert_empty "$file: deny has the git * form for every git rule" "$(jq -r "$GIT_FORM_FILTER" "$file")"
+    assert_empty "$file: excludedCommands have an allow or deny" "$(jq -r "$EXCLUDED_FILTER" "$file")"
+    assert_empty "$file: no wildcard in the hosts" "$(jq -r "$DOMAIN_FILTER" "$file")"
+    assert_empty "$file: no permissions.ask" "$(jq -r "$ASK_FILTER" "$file")"
+    assert_empty "$file: no absolute path to a personal home" "$(grep -nE '/Users/|/home/' "$file")"
 done
 
 if [ -f config/base.json ]; then
-    # 認証情報は、サンドボックスと Claude のファイル操作ツールの両方で止める。
+    # Block credentials both in the sandbox and in the file tools of Claude.
     CREDENTIAL_FILTER='
       (.permissions.deny // []) as $deny
       | .sandbox.credentials.files[]
@@ -57,7 +57,7 @@ if [ -f config/base.json ]; then
           or (($deny | index("Read(" + $entry.path + ")")) == null
               and ($deny | index("Read(" + $entry.path + "/**)")) == null))
       | $entry.path'
-    assert_empty "base.json: 認証情報が mode deny で Read の deny もある" "$(jq -r "$CREDENTIAL_FILTER" config/base.json)"
+    assert_empty "base.json: credentials have mode deny and a Read deny" "$(jq -r "$CREDENTIAL_FILTER" config/base.json)"
 
     SAFETY_FILTER='
       select(.sandbox.enabled != true
@@ -66,41 +66,43 @@ if [ -f config/base.json ]; then
           or .permissions.blockReadsOutsideWorkingDirectories != true
           or .permissions.blockWritesOutsideWorkingDirectories != true
           or .sandbox.network.strictAllowlist != true)
-      | "安全の項目が標準の値ではない"'
-    assert_empty "base.json: 安全の項目が標準の値である" "$(jq -r "$SAFETY_FILTER" config/base.json)"
+      | "the safety settings do not have the standard values"'
+    assert_empty "base.json: the safety settings have the standard values" "$(jq -r "$SAFETY_FILTER" config/base.json)"
 
-    # プロジェクトの .mcp.json のサーバーは、利用者が 1 つずつ承認する。stdio のサーバーは利用者の権限で動くため。
-    assert_eq "base.json: プロジェクトの .mcp.json のサーバーを一括で承認しない" false \
+    # The user approves the servers in the .mcp.json of a project one by one, because a stdio server runs with the
+    # rights of the user.
+    assert_eq "base.json: does not approve all servers in the .mcp.json of a project at once" false \
         "$(jq -r '.enableAllProjectMcpServers' config/base.json)"
 fi
 
-# MCP サーバーごとの値（ホストやツールの名前）は、標準にもプロファイルにも入れない。
-assert_empty "config/: Redmine に固有の値がない" "$(grep -ril redmine config)"
+# Do not put values of a single MCP server (host or tool names) in the base settings or in the profiles.
+assert_empty "config/: no values specific to Redmine" "$(grep -ril redmine config)"
 
-# corepack の置き場所は、読めるが書き込めない。書き込めると、利用者が自分のターミナルで動かすパッケージマネージャーを
-# 置き換えられる。
-assert_eq "node: corepack の置き場所を読める" true \
+# The corepack folder can be read but not written. If it could be written, the package managers that the user runs in
+# their own terminal could be replaced.
+assert_eq "node: can read the corepack folder" true \
     "$(jq -r '.sandbox.filesystem.allowRead | index("~/.cache/node/corepack") != null' config/profiles/node.json)"
-assert_eq "node: corepack の置き場所に書き込めない" false \
+assert_eq "node: cannot write to the corepack folder" false \
     "$(jq -r '.sandbox.filesystem.allowWrite | index("~/.cache/node/corepack") != null' config/profiles/node.json)"
 
-# サンドボックスの外で動くコマンドは、引数で接続先や実行するプログラムを変えられない形に限る。
-# git fetch は、URL か --upload-pack を付けると、サンドボックスの外で任意の接続先に送信し、任意のコマンドを実行できる。
-assert_empty "base.json: git fetch と git pull を引数つきの形で外に出さない" \
+# A command that runs outside the sandbox must have a form whose arguments cannot change the host or the program it
+# runs. With a URL or --upload-pack, git fetch can send data to any host and run any command outside the sandbox.
+assert_empty "base.json: git fetch and git pull with arguments do not run outside the sandbox" \
     "$(jq -r '(.sandbox.excludedCommands + .permissions.allow)[] | select(test("^(Bash\\()?git (fetch|pull)( .*)?\\*"))' config/base.json)"
-# gh auth status は --show-token でトークンを表示する。
-assert_empty "base.json: gh auth を外に出さず、allow に置かない" \
+# gh auth status shows the token with --show-token.
+assert_empty "base.json: gh auth does not run outside the sandbox and is not in allow" \
     "$(jq -r '(.sandbox.excludedCommands + .permissions.allow)[] | select(test("gh auth"))' config/base.json)"
-# 履歴の書き換えは利用者に残す。git reset --soft と git commit を続けると、commit --amend と同じことができる。
-assert_eq "base.json: commit --amend と reset --soft の両方を deny に置く" 4 \
+# Rewriting history is left to the user. git reset --soft followed by git commit does the same as commit --amend.
+assert_eq "base.json: both commit --amend and reset --soft are in deny" 4 \
     "$(jq '[.permissions.deny[] | select(. == "Bash(git commit --amend*)" or . == "Bash(git * commit --amend*)" or . == "Bash(git reset --soft*)" or . == "Bash(git * reset --soft*)")] | length' config/base.json)"
-# MCP のフックが起動に失敗したとき（スクリプトがないなど）は、ツールを止める。
-assert_eq "base.json: MCP のフックが失敗したら止める" true \
+# When the MCP hook fails to start (for example, the script is missing), block the tool.
+assert_eq "base.json: blocks when the mcp hook fails" true \
     "$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command | endswith(" || exit 2")] | all' config/base.json)"
 
-# 書き込みを許可する場所は、サンドボックスの外で実行されるプログラムや、利用者の PATH に入る場所を含めない。
-# jvm の ./gradlew はサンドボックスの外で動くため、~/.gradle と ~/.m2 に書き込めると、その中の設定（init.d、
-# gradle.properties、settings.xml）を通して外で処理を動かせる。pnpm のホーム（~/Library/pnpm など）は PATH に入る。
+# The places where writing is allowed do not include places of programs that run outside the sandbox, or places in the
+# PATH of the user. The ./gradlew of jvm runs outside the sandbox. If ~/.gradle and ~/.m2 could be written, the settings
+# in them (init.d, gradle.properties, settings.xml) could run code outside the sandbox. The pnpm home (such as
+# ~/Library/pnpm) is in the PATH.
 WRITE_DENY_LIST='["~/.gradle", "~/.m2", "~/.npm", "~/Library/pnpm", "~/.local/share/pnpm", "~/.cache/node/corepack"]'
-assert_empty "profiles: 外で実行されうる場所への書き込みを許可しない" \
+assert_empty "profiles: does not allow writing to places that can run outside the sandbox" \
     "$(jq -r --argjson bad "$WRITE_DENY_LIST" '(.sandbox.filesystem.allowWrite // [])[] | select(. as $v | $bad | index($v))' config/profiles/*.json)"

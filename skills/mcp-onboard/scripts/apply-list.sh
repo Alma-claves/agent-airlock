@@ -1,59 +1,67 @@
 #!/bin/sh
-# MCP のツールの許可と拒否の一覧を読み、1 行ずつ allow.sh add で書き込む。利用者が自分のターミナルで実行する。
-# Claude は実行しない（設定を変えるのは利用者だけ。docs/architecture.md の原則 2）。
+# Read a list of allowances and denials of MCP tools, and write them one line at a time with allow.sh add. The user
+# runs it in their own terminal. Claude does not run it (only the user changes the settings. Principle 2 in
+# docs/architecture.md).
 #
-# 使い方:
+# Usage:
 #   sh apply-list.sh LIST --server NAME [--dry-run] [--reason TEXT] [--settings PATH] [--home PATH]
 #   sh apply-list.sh LIST --server NAME --apply --expect SHA256 [--reason TEXT] [--settings PATH] [--home PATH]
 #
-#   LIST        許可と拒否の一覧のファイル
-#   --server    一覧が対象にするサーバーの名前（必須）。mcp__<NAME>__ で始まらない行は受け付けない
-#   --dry-run   書き込まず、allow.sh add --dry-run で何を書き込むかを示し、--apply が書き込みに使う行をすべて
-#               entries: に示してから、最後に一覧の検査値（SHA-256。expect:）を出す。既定である
-#   --apply     書き込む。--expect が要る
-#   --expect    利用者が自分のシェルで実行した --dry-run の出力の expect: の値。一覧の検査値が合わなければ、
-#               何も書き込まずに止まる。検査値は shasum -a 256 か sha256sum で求め、どちらもなければ止まる
-#   --reason    allow.sh add の --reason に渡す使い道。既定は「mcp-onboard の一覧で許可と拒否を設定した」
-#   --settings  allow.sh に渡す設定ファイル（テストのため）
-#   --home      allow.sh に渡すホームディレクトリ（テストのため）
+#   LIST        The file with the list of allowances and denials
+#   --server    The name of the server that the list is for (required). Lines that do not start with mcp__<NAME>__
+#               are not accepted
+#   --dry-run   Do not write. Show what would be written with allow.sh add --dry-run, show all the lines that --apply
+#               uses for writing in entries:, and at the end print the checksum of the list (SHA-256. expect:). This
+#               is the default
+#   --apply     Write. Needs --expect
+#   --expect    The expect: value from the output of --dry-run that the user ran in their own shell. If the checksum
+#               of the list does not match, stop without writing anything. The checksum is computed with
+#               shasum -a 256 or sha256sum. If neither exists, stop
+#   --reason    The reason passed to --reason of allow.sh add. The default says that the allowances and denials were
+#               set from an mcp-onboard list
+#   --settings  The settings file passed to allow.sh (for tests)
+#   --home      The home directory passed to allow.sh (for tests)
 #
-# 環境変数:
-#   SA_SHELL    allow.sh を実行するシェル。/bin/sh か /bin/dash だけを受け付ける。既定は /bin/sh（テストでは
-#               tests/run.sh が TEST_SHELL を渡す）
+# Environment variables:
+#   SA_SHELL    The shell that runs allow.sh. Only /bin/sh or /bin/dash is accepted. The default is /bin/sh (in tests,
+#               tests/run.sh passes TEST_SHELL)
 #
-# 一覧の形:
-#   1 行に「mcpallow <完全な名前>」か「mcpdeny <完全な名前>」を 1 つ書く。区切りは空白かタブである。
-#   完全な名前は mcp__<サーバー>__<ツール> であり、名前は英数字と _ . - だけでできている。サーバーの名前は、
-#   mcp__ の後の最初の __ の前までであり、--server の名前と同じでなければならない。
-#   空の行と、行頭が # の行は読み飛ばす（説明に使う）。字下げした # の行は受け付けない行になる。
-#   説明の行と空の行も含め、すべての行は ASCII の印字できる文字とタブだけで書く。外れた行は受け付けない行になる。
-#   mcpserver、ほかの種類、mcp__<サーバー>__* の行は受け付けない。サーバー単位の allow は、利用者が
-#   allow.sh check で判定の理由を読んでから手で足すものとする。
+# Format of the list:
+#   Write one mcpallow <full name> or mcpdeny <full name> per line. The separator is a space or a tab.
+#   A full name is mcp__<server>__<tool>, and names are made only of letters, digits, and _ . -. The server name is
+#   the part after mcp__ up to the first __, and it must be the same as the name given to --server.
+#   Empty lines and lines that start with # are skipped (they are used for descriptions). An indented # line is a line
+#   that is not accepted.
+#   Every line, including description lines and empty lines, must be written only with printable ASCII characters and
+#   tabs. Other lines are not accepted.
+#   Lines with mcpserver, other kinds, or mcp__<server>__* are not accepted. An allow for a whole server is added by
+#   hand by the user, after reading the reason for the check with allow.sh check.
 #
-# 振る舞い:
-#   一覧は最初に 1 回だけ一時ディレクトリに写し、検査値も行も、その写しから読む。
-#   1 行でも受け付けない行（形の誤り、受け付けない種類、ほかのサーバーの名前、同じ名前の重複など）があれば、
-#   どの行も書き込まずに理由を示して止まる。書き込みはすべて allow.sh add を通す（判定、バックアップ、記録）。mcpallow には
-#   --yes を付ける（一覧を確かめたうえで実行するものであるため）。allow.sh が refuse にした行は書き込まず、
-#   ほかの行を続け、終わりに一覧で示す。
+# Behavior:
+#   The list is copied to a temporary directory once at the start, and both the checksum and the lines are read from
+#   that copy.
+#   If even one line is not accepted (a wrong format, a kind that is not accepted, the name of another server, a
+#   duplicate of the same name, and so on), stop without writing any line and show the reasons. Every write goes
+#   through allow.sh add (check, backup, log). mcpallow gets --yes (because the list is run after it was checked).
+#   Lines that allow.sh refuses are not written. The other lines continue, and they are listed at the end.
 #
-# 出力は「key: value」の行である。
-# 終了コード: 0 すべての行を書き込んだ（--apply のないときは、書き込めると判定された）、
-#            1 受け付けない行があった・refuse の行があった・allow.sh が失敗した、2 使い方の誤りか、道具がない
+# The output is key: value lines.
+# Exit codes: 0 all lines were written (without --apply, they were checked as writable),
+#             1 a line was not accepted, a line was refused, or allow.sh failed, 2 wrong usage or a missing tool
 set -u
 LC_ALL=C
 export LC_ALL
 
-DEFAULT_REASON="mcp-onboard の一覧で許可と拒否を設定した"
-USAGE="使い方: sh apply-list.sh LIST --server NAME [--dry-run | --apply --expect SHA256] [--reason TEXT] [--settings PATH] [--home PATH]"
+DEFAULT_REASON="set from an mcp-onboard list"
+USAGE="Usage: sh apply-list.sh LIST --server NAME [--dry-run | --apply --expect SHA256] [--reason TEXT] [--settings PATH] [--home PATH]"
 
-# スクリプトの場所は、外の道具（dirname）を使わずに求める。道具が失敗すると、作業ディレクトリを基準に
-# allow.sh を探してしまうためである。スキル sandbox-allow の allow.sh、deny-prompt-hook.sh、detect-hook.sh、
-# mcp-allow-hook.sh と、この apply-list.sh に同じ処理がある。変えるときは 5 か所を変える。
-# 失敗したときの終わり方だけは、スクリプトの役割ごとに違う（allow.sh と apply-list.sh は exit 2、detect-hook.sh と
-# deny-prompt-hook.sh は exit 0、mcp-allow-hook.sh は deny_fallback）。
-# $0 に / がないのは、作業ディレクトリのスクリプトを名前だけで実行したときである。シェルが PATH から探した
-# ときも / がなくなるため、作業ディレクトリにそのスクリプトがなければ止める。
+# Find the location of the script without outside tools (dirname). If a tool failed, allow.sh would be looked
+# for relative to the working directory. allow.sh, deny-prompt-hook.sh, detect-hook.sh, and mcp-allow-hook.sh of
+# the sandbox-allow skill and this apply-list.sh have the same code. When you change it, change all 5 places.
+# Only the way to stop on a failure differs by the role of the script (exit 2 in allow.sh and apply-list.sh, exit 0
+# in detect-hook.sh and deny-prompt-hook.sh, deny_fallback in mcp-allow-hook.sh).
+# $0 has no / when a script in the working directory was run by its name alone. It also has no / when the shell
+# found it in PATH, so stop if the script is not in the working directory.
 case $0 in
     */*) SCRIPT_DIR=${0%/*} ;;
     *)
@@ -62,8 +70,8 @@ case $0 in
         ;;
 esac
 SCRIPT_DIR=$(CDPATH='' cd -- "${SCRIPT_DIR:-/}" && pwd -P) && [ -n "$SCRIPT_DIR" ] || exit 2
-# 導入先では ~/.claude/skills/mcp-onboard/scripts と ~/.claude/skills/sandbox-allow/scripts が並ぶ。
-# リポジトリでも skills/ の下に同じ形で並ぶ。
+# After installation, ~/.claude/skills/mcp-onboard/scripts and ~/.claude/skills/sandbox-allow/scripts are side by side.
+# In the repository, they are side by side under skills/ in the same way.
 ALLOW_SH="$SCRIPT_DIR/../../sandbox-allow/scripts/allow.sh"
 
 out() {
@@ -80,22 +88,22 @@ usage_error() {
 $USAGE" 2
 }
 
-# 第 1 引数が ASCII の印字できる文字（空白を含む）とタブだけでできていれば真を返す。
+# Return true if the first argument is made only of printable ASCII characters (including spaces) and tabs.
 is_printable() {
     _rest=$(printf '%s' "$1" | tr -d ' -~	') || return 1
     [ -z "$_rest" ]
 }
 
-# 第 1 引数のファイルの SHA-256 を 16 進の 64 文字で出す。shasum -a 256 か sha256sum のある方を使う。どちらも
-# ないか、結果が 64 文字の 16 進でないときは、偽を返す（cksum などの弱い値には落とさない。検査値を合わせるよう
-# 意図して一覧を書き換えることにも耐えるため）。
+# Print the SHA-256 of the file in the first argument as 64 hexadecimal characters. Use shasum -a 256 or sha256sum,
+# whichever exists. If neither exists, or the result is not 64 hexadecimal characters, return false (do not fall back
+# to a weak value such as cksum, so that it also holds against a list changed on purpose to match the checksum).
 sha256_of() {
     if command -v shasum >/dev/null 2>&1; then
         _sum=$(shasum -a 256 < "$1") || return 1
     elif command -v sha256sum >/dev/null 2>&1; then
         _sum=$(sha256sum < "$1") || return 1
     else
-        printf 'error: %s\n' "shasum も sha256sum も見つからない" >&2
+        printf 'error: %s\n' "neither shasum nor sha256sum was found" >&2
         return 1
     fi
     _sum=${_sum%%[ 	]*}
@@ -106,8 +114,8 @@ sha256_of() {
     printf '%s' "$_sum"
 }
 
-# 第 1 引数が完全な名前（mcp__<サーバー>__<ツール>）なら真を返す。サーバーの名前は、mcp__ の後の最初の __ の
-# 前までとする（allow.sh の mcp_rule_form と同じ読み方）。
+# Return true if the first argument is a full name (mcp__<server>__<tool>). The server name is the part after mcp__
+# up to the first __ (the same reading as mcp_rule_form in allow.sh).
 is_full_name() {
     case "$1" in
         mcp__*__*) ;;
@@ -123,61 +131,63 @@ is_full_name() {
     return 0
 }
 
-# 1 行を検査し、受け付けないときは理由を出して偽を返す。受け付けるときは「種類 名前」を出す。
+# Check one line. If it is not accepted, print the reason and return false. If it is accepted, print kind name.
 check_line() {
-    is_printable "$1" || { printf '制御文字か ASCII 以外の文字がある'; return 1; }
-    # 空白で分ける。set -- は位置引数を変えるため、関数の中で使う。ワイルドカードを展開させない。
+    is_printable "$1" || { printf 'has a control character or a non-ASCII character'; return 1; }
+    # Split at spaces. set -- changes the positional parameters, so use it inside the function. Do not expand
+    # wildcards.
     set -f
     # shellcheck disable=SC2086
     set -- $1
     set +f
     if [ $# -ne 2 ]; then
-        printf '「<種類> <完全な名前>」の 2 つの欄でない（欄の数: %s）' "$#"
+        printf 'not two fields "<kind> <full name>" (fields: %s)' "$#"
         return 1
     fi
     case "$1" in
         mcpallow | mcpdeny) ;;
         mcpserver)
-            printf 'mcpserver は扱わない。接続してよいサーバーは、allow.sh check mcpserver <URL> で判定の理由を読んでから、利用者が手で足す'
+            printf 'mcpserver is not accepted. Read the reason from allow.sh check mcpserver <URL>, then add the server by hand'
             return 1
             ;;
         *)
-            printf '種類 %s は扱わない。扱うのは mcpallow と mcpdeny だけである' "$1"
+            printf 'kind %s is not accepted. Only mcpallow and mcpdeny are' "$1"
             return 1
             ;;
     esac
     case "$2" in
         mcp__*__\*)
-            printf 'サーバー単位の %s は扱わない。サーバーのすべてのツールを通すかは、allow.sh check mcpallow で判定の理由を読んでから、利用者が手で足す' "$2"
+            printf 'whole-server entry %s is not accepted. Read the reason from allow.sh check mcpallow, then add it by hand' "$2"
             return 1
             ;;
     esac
     if ! is_full_name "$2"; then
-        printf '%s は完全な名前（mcp__<サーバー>__<ツール>。名前は英数字と _ . - だけ）でない' "$2"
+        printf '%s is not a full name (mcp__<server>__<tool>; names use only letters, digits, _ . and -)' "$2"
         return 1
     fi
-    # サーバーの名前は、is_full_name と同じく mcp__ の後の最初の __ の前までと読む。
+    # Read the server name as the part after mcp__ up to the first __, the same as is_full_name.
     _line_server=${2#mcp__}
     _line_server=${_line_server%%__*}
     if [ "$_line_server" != "$SERVER" ]; then
-        printf '%s はサーバー %s のツールでない（--server %s の一覧である）' "$2" "$_line_server" "$SERVER"
+        printf '%s is a tool of server %s, but this list is for --server %s' "$2" "$_line_server" "$SERVER"
         return 1
     fi
     printf '%s %s' "$1" "$2"
 }
 
-# 一覧を読んで検査し、受け付ける行を ENTRIES に「行番号 種類 名前」で書く。受け付けない行があれば、すべて
-# 示してから止める。
+# Read and check the list, and write the accepted lines to ENTRIES as line-number kind name. If some lines are not
+# accepted, show all of them and then stop.
 read_list() {
     errors=0
     number=0
     : > "$ENTRIES"
     while IFS= read -r line || [ -n "$line" ]; do
         number=$((number + 1))
-        # 説明の行と空の行も含め、すべての行に同じ文字の検査をかける。説明の行は既定の実行の出力に出ないため、
-        # 印字できない文字を置けると、利用者に見えない内容を一覧に含められる。
+        # Apply the same character check to every line, including description lines and empty lines. Description lines
+        # do not appear in the output of the default run, so if they could hold characters that cannot be printed,
+        # the list could contain content that the user cannot see.
         if ! is_printable "$line"; then
-            out invalid "${number} 行目: 制御文字か ASCII 以外の文字がある（説明の行と空の行も、ASCII の印字できる文字とタブだけで書く）"
+            out invalid "line ${number}: has a control character or a non-ASCII character (comment lines and blank lines also use only printable ASCII and tabs)"
             errors=$((errors + 1))
             continue
         fi
@@ -187,13 +197,13 @@ read_list() {
         trimmed=$(printf '%s' "$line" | tr -d ' 	')
         [ -n "$trimmed" ] || continue
         if ! entry=$(check_line "$line"); then
-            out invalid "${number} 行目: ${entry}"
+            out invalid "line ${number}: ${entry}"
             errors=$((errors + 1))
             continue
         fi
         name=${entry#* }
         if awk -v name="$name" '$3 == name { found = 1 } END { exit !found }' "$ENTRIES"; then
-            out invalid "${number} 行目: ${name} がほかの行にもある。1 つの名前は 1 行だけに書く"
+            out invalid "line ${number}: ${name} appears on another line. Write each name once"
             errors=$((errors + 1))
             continue
         fi
@@ -201,18 +211,18 @@ read_list() {
     done < "$SNAPSHOT"
     if [ "$errors" -gt 0 ]; then
         out written no
-        die "一覧に受け付けない行が ${errors} 行ある。どの行も書き込んでいない。一覧を直してから実行し直す"
+        die "the list has ${errors} invalid line(s). Nothing was written. Fix the list and run this again"
     fi
-    [ -s "$ENTRIES" ] || die "一覧に mcpallow か mcpdeny の行がない。何も書き込んでいない"
+    [ -s "$ENTRIES" ] || die "the list has no mcpallow or mcpdeny line. Nothing was written"
 }
 
-# allow.sh add の出力から、第 1 引数のキーの値を出す。
+# Print the value of the key in the first argument from the output of allow.sh add.
 field() {
     sed -n "s/^$1: //p" "$OUTPUT" | head -n 1
 }
 
-# 1 行を allow.sh add に渡す。書き込めたか、書き込めると判定されたら真、refuse なら REFUSED に足して真、
-# ほかの失敗は偽を返す。
+# Pass one line to allow.sh add. Return true if it was written or checked as writable. On refuse, add it to REFUSED
+# and return true. On other failures, return false.
 apply_entry() {
     number=$1
     kind=$2
@@ -227,21 +237,21 @@ apply_entry() {
     result=$(field result)
     if [ "$result" = refuse ]; then
         printf '%s\t%s\t%s\t%s\n' "$number" "$kind" "$name" "$(field reason)" >> "$REFUSED"
-        out line "${number} ${kind} ${name}: refuse（書き込まない）"
+        out line "${number} ${kind} ${name}: refuse (not written)"
         return 0
     fi
     if [ "$status" -ne 0 ]; then
-        out line "${number} ${kind} ${name}: 失敗（終了コード ${status}）"
+        out line "${number} ${kind} ${name}: failed (exit code ${status})"
         sed 's/^/  /' "$OUTPUT" >&2
         return 1
     fi
     if [ "$(field already_present)" = yes ]; then
-        out line "${number} ${kind} ${name}: すでにある"
+        out line "${number} ${kind} ${name}: already present"
     elif [ "$APPLY" -eq 1 ]; then
-        [ "$(field written)" = yes ] || { out line "${number} ${kind} ${name}: 書き込みを確かめられない"; return 1; }
-        out line "${number} ${kind} ${name}: 書き込んだ"
+        [ "$(field written)" = yes ] || { out line "${number} ${kind} ${name}: the write could not be verified"; return 1; }
+        out line "${number} ${kind} ${name}: written"
     else
-        out line "${number} ${kind} ${name}: 書き込む（--apply で書き込む）"
+        out line "${number} ${kind} ${name}: will be written (with --apply)"
     fi
     return 0
 }
@@ -257,24 +267,24 @@ apply_entries() {
     if [ -s "$REFUSED" ]; then
         printf 'refused:\n'
         while IFS='	' read -r number kind name reason; do
-            printf '  %s 行目 %s %s: %s\n' "$number" "$kind" "$name" "$reason"
+            printf '  line %s %s %s: %s\n' "$number" "$kind" "$name" "$reason"
         done < "$REFUSED"
     fi
     if [ "$failed" -eq 1 ]; then
-        die "allow.sh が失敗したため、残りの行は書き込んでいない"
+        die "allow.sh failed, so the remaining lines were not written"
     fi
     if [ "$APPLY" -ne 1 ]; then
         out written "no (dry run)"
-        # --apply が allow.sh add に渡す行を、一覧の順にすべて示す。利用者は、この一覧で書き込む内容を確かめてから、
-        # 下の expect: の値を --apply に渡す。
+        # Show all the lines that --apply passes to allow.sh add, in the order of the list. The user checks what will be
+        # written with this list, and then passes the expect: value below to --apply.
         printf 'entries:\n'
         while read -r number kind name; do
-            printf '  %s 行目 %s %s\n' "$number" "$kind" "$name"
+            printf '  line %s %s %s\n' "$number" "$kind" "$name"
         done < "$ENTRIES"
-        # 利用者がこの出力を確かめたあとに一覧が変わっていないことを、--apply で確かめるための値である。
+        # This value lets --apply check that the list did not change after the user checked this output.
         out expect "$CHECKSUM"
     elif [ -s "$REFUSED" ]; then
-        out written "partial（refused の行を除いて書き込んだ）"
+        out written "partial (everything except the refused lines)"
     else
         out written yes
     fi
@@ -286,7 +296,7 @@ parse_options() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --reason | --settings | --home | --server | --expect)
-                [ $# -ge 2 ] || usage_error "$1 に値がない"
+                [ $# -ge 2 ] || usage_error "$1 needs a value"
                 case "$1" in
                     --reason) REASON=$2 ;;
                     --settings) SETTINGS=$2 ;;
@@ -298,9 +308,9 @@ parse_options() {
                 ;;
             --apply) APPLY=1; shift ;;
             --dry-run) APPLY=0; shift ;;
-            -*) usage_error "不明な引数: $1" ;;
+            -*) usage_error "unknown argument: $1" ;;
             *)
-                [ -z "$LIST" ] || usage_error "一覧のファイルは 1 つだけ指定する: $1"
+                [ -z "$LIST" ] || usage_error "give only one list file: $1"
                 LIST=$1
                 shift
                 ;;
@@ -317,28 +327,29 @@ main() {
     SERVER=""
     EXPECT=""
     parse_options "$@"
-    [ -n "$LIST" ] || usage_error "一覧のファイルがない"
-    [ -n "$SERVER" ] || usage_error "--server でサーバーの名前を指定する"
-    # サーバーの名前は、完全な名前の中で mcp__ の後の最初の __ の前までと読むため、__ を含む名前は指定できない。
+    [ -n "$LIST" ] || usage_error "no list file was given"
+    [ -n "$SERVER" ] || usage_error "name the server with --server"
+    # In a full name, the server name is read as the part after mcp__ up to the first __, so a name that contains __
+    # cannot be given.
     case "$SERVER" in
-        *[!A-Za-z0-9_.-]* | *__*) usage_error "--server の名前は英数字と _ . - だけで、__ を含まない: $SERVER" ;;
+        *[!A-Za-z0-9_.-]* | *__*) usage_error "the --server name uses only letters, digits, _ . and -, without __: $SERVER" ;;
     esac
     if [ "$APPLY" -eq 1 ] && [ -z "$EXPECT" ]; then
-        usage_error "--apply には --expect が要る。先に --apply なしで実行し、出力の expect: の値を確かめてから渡す"
+        usage_error "--apply needs --expect. Run without --apply first, check the output, and pass its expect: value"
     fi
-    [ -f "$LIST" ] && [ -r "$LIST" ] || die "一覧のファイルを読めない: $LIST" 2
-    [ -f "$ALLOW_SH" ] || die "allow.sh が見つからない: ${ALLOW_SH}（スキル sandbox-allow を導入する）" 2
-    command -v jq >/dev/null 2>&1 || die "jq が見つからない" 2
-    # allow.sh を実行するシェルは SA_SHELL で変えられる（tests/run.sh が TEST_SHELL を渡す）が、/bin/sh と /bin/dash
-    # だけを受け付ける。利用者のシェルで設定を書き込むスクリプトであり、PATH の先にある別の sh や、環境変数で
-    # 渡された任意のプログラムに allow.sh を実行させないためである。
+    [ -f "$LIST" ] && [ -r "$LIST" ] || die "cannot read the list file: $LIST" 2
+    [ -f "$ALLOW_SH" ] || die "allow.sh was not found: ${ALLOW_SH} (install the sandbox-allow skill)" 2
+    command -v jq >/dev/null 2>&1 || die "jq was not found" 2
+    # The shell that runs allow.sh can be changed with SA_SHELL (tests/run.sh passes TEST_SHELL), but only /bin/sh and
+    # /bin/dash are accepted. This script writes settings in the shell of the user, so it does not let another sh found
+    # earlier in PATH, or any program passed in an environment variable, run allow.sh.
     SA_SHELL=${SA_SHELL:-/bin/sh}
     case "$SA_SHELL" in
         /bin/sh | /bin/dash) ;;
-        *) die "SA_SHELL は /bin/sh か /bin/dash だけを受け付ける: $SA_SHELL" 2 ;;
+        *) die "SA_SHELL must be /bin/sh or /bin/dash: $SA_SHELL" 2 ;;
     esac
 
-    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mcp-onboard.XXXXXX") || die "一時ディレクトリを作れない" 2
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mcp-onboard.XXXXXX") || die "cannot create a temporary directory" 2
     trap 'rm -rf "$WORK_DIR"' EXIT
     SNAPSHOT="$WORK_DIR/list"
     ENTRIES="$WORK_DIR/entries"
@@ -346,13 +357,13 @@ main() {
     OUTPUT="$WORK_DIR/output"
     : > "$REFUSED"
 
-    # 一覧は 1 回だけ読み、検査値も行も同じ写しから取る。--apply では、利用者が --dry-run の出力で確かめた
-    # 一覧と同じかを、検査値で確かめてから書き込む。
-    cp "$LIST" "$SNAPSHOT" || die "一覧のファイルを写せない: $LIST" 2
-    CHECKSUM=$(sha256_of "$SNAPSHOT") || die "一覧の検査値を求められない。何も書き込んでいない" 2
+    # Read the list only once, and take both the checksum and the lines from the same copy. With --apply, check with
+    # the checksum that it is the same list that the user checked in the output of --dry-run, and then write.
+    cp "$LIST" "$SNAPSHOT" || die "cannot copy the list file: $LIST" 2
+    CHECKSUM=$(sha256_of "$SNAPSHOT") || die "cannot compute the checksum of the list. Nothing was written" 2
     if [ "$APPLY" -eq 1 ] && [ "$EXPECT" != "$CHECKSUM" ]; then
         out written no
-        die "一覧の検査値（${CHECKSUM}）が --expect の値（${EXPECT}）と合わない。一覧が変わったため、何も書き込んでいない。--apply なしで実行し直して確かめる"
+        die "the checksum of the list (${CHECKSUM}) does not match --expect (${EXPECT}). The list has changed, so nothing was written. Run without --apply again and check it"
     fi
 
     read_list

@@ -1,0 +1,31 @@
+# Changelog
+
+This file records the changes that matter to users, by version. For how to write entries and make a release, see [Release process](docs/release.md).
+
+## Unreleased
+
+## 0.2.0 - 2026-12-13
+
+### Added
+
+- The `airlock-profile` skill, which creates and edits profiles, and the `profile.sh` script, which checks and saves them
+- Your own profiles (`~/.claude/agent-airlock/profiles/`) can be chosen with `install.sh --profile`
+- `install.sh --version` shows the version you have here and the one installed. The installed version is recorded in the manifest
+
+### Changed
+
+- Documentation is now in English. Japanese versions are in `README.ja.md` and `docs/ja/`
+- The skills and the rules for Claude are now in English. Japanese versions for reading are in `docs/ja/`
+- The output of the commands and the messages of the hooks are now in English
+- `install.sh` now shows the settings that change, grouped by setting. `--dry-run` shows every value, and a real run shows the counts
+- The message shown when a Bash approval prompt is denied in auto mode is shorter
+- The credentials of Okta, Vault, and Terraform were added to the locations the base settings deny reading and to the locations that `allow.sh` refuses to allow
+
+### Fixed
+
+- `install.sh --home` failed with a relative path when settings already existed
+- Passing `--profile macos` on macOS recorded `macos` twice in the manifest
+
+## 0.1.0 - 2026-12-06
+
+- First version
