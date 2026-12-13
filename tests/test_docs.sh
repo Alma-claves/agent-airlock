@@ -110,4 +110,4 @@ done
 # order.
 assert_eq "PR template: the sections match the table of the contributing guide" \
     "$(sed -n 's/^## //p' .github/pull_request_template.md)" \
-    "$(sed -n '/^## 3\. /,/^## 4\. /p' docs/ja/CONTRIBUTING.md | sed -n 's/^| [0-9]* | \([^|]*\) |.*/\1/p')"
+    "$(sed -n '/^## 3\. /,/^## 4\. /p' docs/CONTRIBUTING.md | sed -n 's/^| [0-9]* | \([^|]*\) |.*/\1/p')"
