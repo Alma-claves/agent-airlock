@@ -1,5 +1,6 @@
-# install.sh が、このツールの加えた値だけを足し引きすることを検査する。
-# 一時的な HOME と、リポジトリの一時的な複製を使う。実際の ~/.claude は変更しない。tests/run.sh から読み込まれる。
+# Check that install.sh adds and removes only the values that this tool added.
+# Uses a temporary HOME and a temporary copy of the repository. Does not change the real ~/.claude. Loaded by
+# tests/run.sh.
 
 OWN_WORK=$(mktemp -d "${TMPDIR:-/tmp}/ownership-test.XXXXXX")
 
@@ -14,7 +15,7 @@ own_run() {
     "$TEST_SHELL" install.sh --home "$OWN_HOME" --os Linux "$@"
 }
 
-# リポジトリを複製し、複製の install.sh を実行する。標準の値を変えたときの動作を確かめるために使う。
+# Copy the repository and run install.sh of the copy. Used to check the behavior when the base settings change.
 own_copy_repo() {
     OWN_REPO="$OWN_WORK/repo$1"
     mkdir -p "$OWN_REPO"
@@ -29,60 +30,60 @@ own_json() {
     jq -S -c . "$1"
 }
 
-# 1. 標準から値を外して導入し直すと、その値が除かれる。
+# 1. When a value is taken out of the base settings and the tool is installed again, that value is removed.
 own_reset 1
 own_copy_repo 1
 own_run_copy >/dev/null
-assert_contains "標準の変更: 導入の前に値がある" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "git fetch --all --prune"
+assert_contains "base settings change: the value is there before the install" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "git fetch --all --prune"
 jq '.sandbox.excludedCommands -= ["git fetch --all --prune"]' "$OWN_REPO/config/base.json" > "$OWN_WORK/base1.json"
 cp "$OWN_WORK/base1.json" "$OWN_REPO/config/base.json"
 own_run_copy >/dev/null
-assert_eq "標準の変更: 成功する" 0 "$?"
-assert_not_contains "標準の変更: 外した値を除く" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "git fetch --all --prune"
-assert_contains "標準の変更: ほかの値は残す" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "git fetch origin"
-assert_eq "標準の変更: 台帳からも外す" 0 "$(jq '[.values[] | select(.path == ["sandbox", "excludedCommands"] and .element == "git fetch --all --prune")] | length' "$OWN_MANIFEST")"
+assert_eq "base settings change: succeeds" 0 "$?"
+assert_not_contains "base settings change: removes the value taken out" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "git fetch --all --prune"
+assert_contains "base settings change: keeps the other values" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "git fetch origin"
+assert_eq "base settings change: also takes it out of the manifest" 0 "$(jq '[.values[] | select(.path == ["sandbox", "excludedCommands"] and .element == "git fetch --all --prune")] | length' "$OWN_MANIFEST")"
 
-# 2. プロファイルを外して導入し直すと、そのプロファイルの値だけが除かれる。
+# 2. When a profile is left out and the tool is installed again, only the values of that profile are removed.
 own_reset 2
 own_run --profile node >/dev/null
-assert_contains "プロファイルの除去: 導入の前に値がある" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "registry.npmjs.org"
+assert_contains "profile removal: the value is there before the install" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "registry.npmjs.org"
 own_run >/dev/null
-assert_not_contains "プロファイルの除去: プロファイルの値を除く" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "registry.npmjs.org"
-assert_contains "プロファイルの除去: 標準の値は残す" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "github.com"
-# 標準の値（~/.claude/skills への書き込みの拒否）だけが残る。
-assert_eq "プロファイルの除去: キャッシュの場所も除く" '{"denyWrite":["~/.claude/skills"]}' "$(jq -c .sandbox.filesystem "$OWN_SETTINGS")"
+assert_not_contains "profile removal: removes the values of the profile" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "registry.npmjs.org"
+assert_contains "profile removal: keeps the values of the base settings" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "github.com"
+# Only the value of the base settings (the denial of writes to ~/.claude/skills) stays.
+assert_eq "profile removal: also removes the cache locations" '{"denyWrite":["~/.claude/skills"]}' "$(jq -c .sandbox.filesystem "$OWN_SETTINGS")"
 
-# 3. 導入の前から利用者が持っていた値は、解除しても残る。
+# 3. Values that the user had before the install stay after uninstall.
 own_reset 3
 mkdir -p "$OWN_HOME/.claude"
 printf '%s\n' '{"sandbox":{"network":{"allowedDomains":["github.com","mine.example.com"]}}}' > "$OWN_SETTINGS"
 own_run >/dev/null
-assert_not_contains "既存の値: 台帳に載せない" "$(jq -c '.values[] | select(.element == "github.com")' "$OWN_MANIFEST")" "github.com"
+assert_not_contains "existing values: not put in the manifest" "$(jq -c '.values[] | select(.element == "github.com")' "$OWN_MANIFEST")" "github.com"
 own_run --uninstall >/dev/null
-assert_eq "既存の値: 解除に成功する" 0 "$?"
-assert_eq "既存の値: 解除しても残す" '["github.com","mine.example.com"]' "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")"
+assert_eq "existing values: uninstall succeeds" 0 "$?"
+assert_eq "existing values: kept after uninstall" '["github.com","mine.example.com"]' "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")"
 
-# 4. 導入の後に利用者が加えた値は、解除しても残る。
+# 4. Values that the user added after the install stay after uninstall.
 own_reset 4
 own_run >/dev/null
 jq '.sandbox.network.allowedDomains += ["added.example.com"] | .theme = "dark"' "$OWN_SETTINGS" > "$OWN_WORK/s4.json"
 cp "$OWN_WORK/s4.json" "$OWN_SETTINGS"
 own_run --uninstall >/dev/null
-assert_eq "後から加えた値: 接続先を残す" '["added.example.com"]' "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")"
-assert_eq "後から加えた値: ほかのキーを残す" dark "$(jq -r .theme "$OWN_SETTINGS")"
-assert_eq "後から加えた値: このツールの値は除く" null "$(jq -c .sandbox.enabled "$OWN_SETTINGS")"
+assert_eq "values added later: keeps the host" '["added.example.com"]' "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")"
+assert_eq "values added later: keeps the other keys" dark "$(jq -r .theme "$OWN_SETTINGS")"
+assert_eq "values added later: removes the values of this tool" null "$(jq -c .sandbox.enabled "$OWN_SETTINGS")"
 
-# 5. 利用者が書き換えたこのツールの値は、解除しても残る。
+# 5. Values of this tool that the user changed stay after uninstall.
 own_reset 5
 own_run >/dev/null
 jq '.sandbox.failIfUnavailable = false' "$OWN_SETTINGS" > "$OWN_WORK/s5.json"
 cp "$OWN_WORK/s5.json" "$OWN_SETTINGS"
 output=$(own_run --uninstall 2>&1)
-assert_eq "書き換えた値: 解除に成功する" 0 "$?"
-assert_eq "書き換えた値: 残す" false "$(jq -c .sandbox.failIfUnavailable "$OWN_SETTINGS")"
-assert_contains "書き換えた値: 知らせる" "$output" "sandbox.failIfUnavailable"
+assert_eq "changed value: uninstall succeeds" 0 "$?"
+assert_eq "changed value: kept" false "$(jq -c .sandbox.failIfUnavailable "$OWN_SETTINGS")"
+assert_contains "changed value: reported" "$output" "sandbox.failIfUnavailable"
 
-# 6. 何も変えずに導入して解除すると、導入の前と同じ内容に戻る。
+# 6. Install and uninstall without other changes give back the same content as before the install.
 own_reset 6
 mkdir -p "$OWN_HOME/.claude"
 cat > "$OWN_SETTINGS" <<'JSON'
@@ -95,116 +96,117 @@ JSON
 before=$(own_json "$OWN_SETTINGS")
 own_run --profile node,docker >/dev/null
 own_run --uninstall >/dev/null
-assert_eq "往復: 元の内容に戻る" "$before" "$(own_json "$OWN_SETTINGS")"
+assert_eq "round trip: back to the original content" "$before" "$(own_json "$OWN_SETTINGS")"
 
-# 7. 設定がない状態で導入して解除すると、何も残らない。
+# 7. Install and uninstall with no settings leave nothing.
 own_reset 7
 own_run --profile jvm >/dev/null
 own_run --uninstall >/dev/null
-assert_eq "往復（新規）: 空のオブジェクトに戻る" '{}' "$(own_json "$OWN_SETTINGS")"
+assert_eq "round trip (new): back to an empty object" '{}' "$(own_json "$OWN_SETTINGS")"
 
-# 8. 台帳が壊れているときは、何も書き込まない。
+# 8. When the manifest is broken, nothing is written.
 own_reset 8
 own_run >/dev/null
 printf 'not json\n' > "$OWN_MANIFEST"
 before=$(cat "$OWN_SETTINGS")
 own_run >/dev/null 2>&1
-assert_eq "壊れた台帳: 終了コード 1" 1 "$?"
-assert_eq "壊れた台帳: 設定を変えない" "$before" "$(cat "$OWN_SETTINGS")"
+assert_eq "broken manifest: exit code 1" 1 "$?"
+assert_eq "broken manifest: does not change the settings" "$before" "$(cat "$OWN_SETTINGS")"
 own_run --uninstall >/dev/null 2>&1
-assert_eq "壊れた台帳: 解除も終了コード 1" 1 "$?"
-assert_eq "壊れた台帳: 解除でも設定を変えない" "$before" "$(cat "$OWN_SETTINGS")"
+assert_eq "broken manifest: uninstall also exits with code 1" 1 "$?"
+assert_eq "broken manifest: uninstall also does not change the settings" "$before" "$(cat "$OWN_SETTINGS")"
 printf '%s\n' '{"v":1,"values":"x","containers":[]}' > "$OWN_MANIFEST"
 own_run >/dev/null 2>&1
-assert_eq "形の違う台帳: 終了コード 1" 1 "$?"
+assert_eq "manifest of the wrong shape: exit code 1" 1 "$?"
 
-# 9. 台帳のない以前の導入は、--adopt なしでは変更しない。
+# 9. An earlier install without a manifest is not changed without --adopt.
 own_reset 9
 own_run >/dev/null
 rm "$OWN_MANIFEST"
 before=$(cat "$OWN_SETTINGS")
 output=$(own_run 2>&1)
-assert_eq "台帳なし: 終了コード 1" 1 "$?"
-assert_contains "台帳なし: --adopt を案内する" "$output" "--adopt"
-assert_eq "台帳なし: 設定を変えない" "$before" "$(cat "$OWN_SETTINGS")"
+assert_eq "no manifest: exit code 1" 1 "$?"
+assert_contains "no manifest: points to --adopt" "$output" "--adopt"
+assert_eq "no manifest: does not change the settings" "$before" "$(cat "$OWN_SETTINGS")"
 own_run --uninstall >/dev/null 2>&1
-assert_eq "台帳なし: 解除も終了コード 1" 1 "$?"
+assert_eq "no manifest: uninstall also exits with code 1" 1 "$?"
 
-# 10. --adopt で取り込むと、以前の版の値を除き、利用者の値は残す。
+# 10. Adopt with --adopt removes the values of the earlier version and keeps the values of the user.
 own_reset 10
 own_run >/dev/null
 rm "$OWN_MANIFEST"
 jq '.sandbox.excludedCommands += ["gh *", "mine *"]' "$OWN_SETTINGS" > "$OWN_WORK/s10.json"
 cp "$OWN_WORK/s10.json" "$OWN_SETTINGS"
 output=$(own_run --adopt --dry-run)
-assert_contains "取り込み（確認）: 取り込む値を示す" "$output" "gh *"
-assert_contains "取り込み（確認）: 書き込まない" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "gh *"
-if [ -e "$OWN_MANIFEST" ]; then fail "取り込み（確認）: 台帳を作らない"; else pass; fi
+assert_contains "adopt (dry run): shows the values to adopt" "$output" "gh *"
+assert_contains "adopt (dry run): does not write" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "gh *"
+if [ -e "$OWN_MANIFEST" ]; then fail "adopt (dry run): does not create the manifest"; else pass; fi
 own_run --adopt >/dev/null
-assert_eq "取り込み: 成功する" 0 "$?"
-assert_not_contains "取り込み: 以前の版の値を除く" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" '"gh *"'
-assert_contains "取り込み: 利用者の値を残す" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "mine *"
-if [ -f "$OWN_MANIFEST" ]; then pass; else fail "取り込み: 台帳を作る"; fi
+assert_eq "adopt: succeeds" 0 "$?"
+assert_not_contains "adopt: removes the values of the earlier version" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" '"gh *"'
+assert_contains "adopt: keeps the values of the user" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "mine *"
+if [ -f "$OWN_MANIFEST" ]; then pass; else fail "adopt: creates the manifest"; fi
 own_run --uninstall >/dev/null
-assert_eq "取り込み後の解除: 利用者の値だけ残す" '["mine *"]' "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")"
+assert_eq "uninstall after adopt: keeps only the values of the user" '["mine *"]' "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")"
 
-# 11. 解除すると、スキル、ルール、台帳が消える。
+# 11. Uninstall removes the skill, the rules, and the manifest.
 own_reset 11
 own_run >/dev/null
 own_run --uninstall >/dev/null
-if [ -e "$OWN_HOME/.claude/skills/sandbox-allow" ]; then fail "解除: スキルを消す"; else pass; fi
-if [ -e "$OWN_HOME/.claude/rules/agent-airlock" ]; then fail "解除: ルールを消す"; else pass; fi
-if [ -e "$OWN_MANIFEST" ]; then fail "解除: 台帳を消す"; else pass; fi
+if [ -e "$OWN_HOME/.claude/skills/sandbox-allow" ]; then fail "uninstall: removes the skill"; else pass; fi
+if [ -e "$OWN_HOME/.claude/rules/agent-airlock" ]; then fail "uninstall: removes the rules"; else pass; fi
+if [ -e "$OWN_MANIFEST" ]; then fail "uninstall: removes the manifest"; else pass; fi
 
-# 12. --uninstall --dry-run は何も書き込まない。
+# 12. --uninstall --dry-run writes nothing.
 own_reset 12
 own_run >/dev/null
 before=$(cat "$OWN_SETTINGS")
 own_run --uninstall --dry-run >/dev/null
-assert_eq "解除（確認）: 成功する" 0 "$?"
-assert_eq "解除（確認）: 設定を変えない" "$before" "$(cat "$OWN_SETTINGS")"
-if [ -f "$OWN_MANIFEST" ]; then pass; else fail "解除（確認）: 台帳を残す"; fi
-if [ -d "$OWN_HOME/.claude/skills/sandbox-allow" ]; then pass; else fail "解除（確認）: スキルを残す"; fi
+assert_eq "uninstall (dry run): succeeds" 0 "$?"
+assert_eq "uninstall (dry run): does not change the settings" "$before" "$(cat "$OWN_SETTINGS")"
+if [ -f "$OWN_MANIFEST" ]; then pass; else fail "uninstall (dry run): keeps the manifest"; fi
+if [ -d "$OWN_HOME/.claude/skills/sandbox-allow" ]; then pass; else fail "uninstall (dry run): keeps the skill"; fi
 
-# 13. 導入し直しても、台帳は変わらない。
+# 13. Installing again does not change the manifest.
 own_reset 13
 own_run --profile node >/dev/null
 before=$(own_json "$OWN_MANIFEST")
 own_run --profile node >/dev/null
-assert_eq "再実行: 台帳が変わらない" "$before" "$(own_json "$OWN_MANIFEST")"
+assert_eq "rerun: the manifest does not change" "$before" "$(own_json "$OWN_MANIFEST")"
 
-# 14. 解除してから導入し直しても、同じ設定になる。
+# 14. Uninstall and then install again give the same settings.
 own_reset 14
 own_run --profile node >/dev/null
 first=$(own_json "$OWN_SETTINGS")
 own_run --uninstall >/dev/null
 own_run --profile node >/dev/null
-assert_eq "解除のあとの導入: 同じ設定になる" "$first" "$(own_json "$OWN_SETTINGS")"
+assert_eq "install after uninstall: gives the same settings" "$first" "$(own_json "$OWN_SETTINGS")"
 
-# 15. 台帳のない以前の導入を、--adopt を付けて解除すると、標準とプロファイルの値も除く。
+# 15. Uninstall with --adopt of an earlier install without a manifest also removes the values of the base settings
+# and the profiles.
 own_reset 15
 own_run --profile node >/dev/null
 rm "$OWN_MANIFEST"
 jq '.theme = "dark"' "$OWN_SETTINGS" > "$OWN_WORK/s15.json"
 cp "$OWN_WORK/s15.json" "$OWN_SETTINGS"
 output=$(own_run --uninstall --adopt --dry-run)
-assert_contains "取り込みの解除（確認）: 標準の値を取り込む" "$output" "  sandbox.enabled = true"
-assert_not_contains "取り込みの解除（確認）: ない台帳を消すと示さない" "$output" "manifest.json"
+assert_contains "uninstall with adopt (dry run): adopts the values of the base settings" "$output" "  sandbox.enabled = true"
+assert_not_contains "uninstall with adopt (dry run): does not show that it removes a manifest that does not exist" "$output" "manifest.json"
 own_run --uninstall --adopt >/dev/null
-assert_eq "取り込みの解除: 成功する" 0 "$?"
-assert_eq "取り込みの解除: 標準の値を除く" null "$(jq -c .sandbox.enabled "$OWN_SETTINGS")"
-assert_not_contains "取り込みの解除: プロファイルの値を除く" "$(jq -c . "$OWN_SETTINGS")" "registry.npmjs.org"
-assert_not_contains "取り込みの解除: フックを除く" "$(jq -c . "$OWN_SETTINGS")" "deny-prompt-hook.sh"
-assert_eq "取り込みの解除: 利用者の値を残す" dark "$(jq -r .theme "$OWN_SETTINGS")"
-if [ -e "$OWN_HOME/.claude/skills/sandbox-allow" ]; then fail "取り込みの解除: スキルを消す"; else pass; fi
+assert_eq "uninstall with adopt: succeeds" 0 "$?"
+assert_eq "uninstall with adopt: removes the values of the base settings" null "$(jq -c .sandbox.enabled "$OWN_SETTINGS")"
+assert_not_contains "uninstall with adopt: removes the values of the profile" "$(jq -c . "$OWN_SETTINGS")" "registry.npmjs.org"
+assert_not_contains "uninstall with adopt: removes the hooks" "$(jq -c . "$OWN_SETTINGS")" "deny-prompt-hook.sh"
+assert_eq "uninstall with adopt: keeps the values of the user" dark "$(jq -r .theme "$OWN_SETTINGS")"
+if [ -e "$OWN_HOME/.claude/skills/sandbox-allow" ]; then fail "uninstall with adopt: removes the skill"; else pass; fi
 
-# 16. --adopt で取り込むとき、今回選ばなかったプロファイルの値も取り込み、除く。
+# 16. Adopt with --adopt also adopts and removes the values of profiles that were not chosen this time.
 own_reset 16
 own_run --profile node >/dev/null
 rm "$OWN_MANIFEST"
 own_run --adopt >/dev/null
-assert_eq "取り込み（プロファイルの変更）: 成功する" 0 "$?"
-assert_not_contains "取り込み（プロファイルの変更）: 選ばなかったプロファイルの値を除く" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "registry.npmjs.org"
-assert_contains "取り込み（プロファイルの変更）: 標準の値は残す" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "github.com"
+assert_eq "adopt (profile change): succeeds" 0 "$?"
+assert_not_contains "adopt (profile change): removes the values of the profile that was not chosen" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "registry.npmjs.org"
+assert_contains "adopt (profile change): keeps the values of the base settings" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "github.com"
 
 rm -rf "$OWN_WORK"
