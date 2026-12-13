@@ -32,6 +32,7 @@ For 7, a separate agent that has not seen how the change was made can be the rev
 
 - Write the title as `<type>: <what changes>`, in the same form as a commit message. The title should be enough to tell what changes
 - Write the title, the body, and the commit messages in Japanese
+- Write code, comments, test names, and workflows in English. `tests/test_language.sh` finds Japanese that remains
 - Use the template `.github/pull_request_template.md`. Do not remove a section that does not apply. Write in it that there is nothing
 - Do not use `--fill` of `gh pr create`. It copies the commit messages instead of using the template
 

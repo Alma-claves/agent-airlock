@@ -1,5 +1,5 @@
-# main への PR を、このリポジトリの develop（リリース）か fix/（緊急の修正）からのものに限る。
-# 宛先を後から main に変えたときも確かめるため、edited でも動かす。
+# Limit PRs to main to those from develop (releases) or fix/ (hotfixes) of this repository.
+# Also run on edited, to check when the base is changed to main later.
 name: base-branch
 
 on:
@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: PR の宛先を確かめる
+      - name: Check the base of the PR
         env:
           BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
