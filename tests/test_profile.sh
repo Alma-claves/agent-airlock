@@ -126,7 +126,11 @@ printf '%s\n' '{"v":1,"profiles":["node","macos"],"values":[],"containers":[]}' 
 output=$(profile_run save "$PROFILE_DRAFT" --apply --expect "$expect")
 assert_eq "save: exit code 0" 0 "$?"
 assert_eq "save: saves the same content" "$(cat "$PROFILE_DRAFT")" "$(cat "$PROFILE_SAVED")"
-assert_contains "save: shows the install command with the installed profiles added" "$output" "  sh install.sh --dry-run --profile node,rust"
+assert_contains "save: shows the install command that adds the new profile" "$output" "  sh install.sh --dry-run --profile rust"
+printf '%s\n' '{"v":1,"profiles":["node","rust"],"values":[],"containers":[]}' > "$PROFILE_HOME/.claude/agent-airlock.manifest.json"
+output=$(profile_run save "$PROFILE_DRAFT" --apply --expect "$expect")
+assert_contains "save: shows the install command without --profile for a profile in use" "$output" "  sh install.sh --dry-run
+  sh install.sh"
 
 # save: an update keeps a backup of the previous content.
 before=$(cat "$PROFILE_SAVED")
