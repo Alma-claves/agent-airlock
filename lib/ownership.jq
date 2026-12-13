@@ -1,13 +1,13 @@
-# install.sh が使う、台帳（このツールが加えた値の記録）の計算。
+# Manifest (the record of the values this tool added) calculations used by install.sh.
 #
-# 項目（entry）は次のどちらかである。
-#   {"path": [...], "value": V}    このツールが作ったキー path と、その値 V
-#   {"path": [...], "element": E}  このツールが配列 path に足した要素 E
-# 台帳は {"v": 1, "profiles": [...], "values": [項目...], "containers": [[...], ...]} である。install.sh は、これに
-# 導入した版の "version" を加える。計算には使わず、以前の台帳にはない。
-# containers は、このツールが新しく作ったオブジェクトと配列のパスである。
+# An entry is one of the following.
+#   {"path": [...], "value": V}    A key path that this tool created, and its value V
+#   {"path": [...], "element": E}  An element E that this tool added to the array path
+# The manifest is {"v": 1, "profiles": [...], "values": [entry...], "containers": [[...], ...]}. install.sh adds
+# "version", the installed version, to it. It is not used in the calculations, and older manifests do not have it.
+# containers are the paths of the objects and arrays that this tool newly created.
 
-# 設定の中の項目を列挙する。配列の要素はオブジェクトでも 1 つの項目として扱う。
+# List the entries in the settings. An array element is treated as one entry, even when it is an object.
 def entries($node; $path):
   if ($node | type) == "object" then
     $node | to_entries[] as $kv | entries($kv.value; $path + [$kv.key])
@@ -30,7 +30,7 @@ def same_entry($a; $b):
 
 def contains_entry($list; $entry): any($list[]; same_entry(.; $entry));
 
-# パスが設定の中にあれば真を返す。値が null でもキーがあれば真である。
+# Return true if the path is in the settings. It is true when the key exists, even if the value is null.
 def path_exists($settings; $path):
   if ($path | length) == 0 then true
   else ($settings | getpath($path[:-1])) as $parent
@@ -52,14 +52,15 @@ def entry_text($entry):
   else "\(path_text($entry.path)) = \($entry.value | tojson)"
   end;
 
-# 配列から、値の等しい最初の要素だけを除く。利用者が同じ要素を重ねて置いていても、1 つだけ除く。
+# Remove only the first element with an equal value from the array. Even if the user put the same element more than
+# once, only one is removed.
 def remove_first($array; $element):
   ($array | index([$element])) as $at
   | if $at == null then $array else $array[:$at] + $array[$at + 1:] end;
 
-# 台帳の項目を設定から除く。結果は {settings, removed, changed} である。
-#   removed: 除いた項目
-#   changed: 利用者が値を書き換えていたため、除かずに残した項目
+# Remove the manifest entries from the settings. The result is {settings, removed, changed}.
+#   removed: the entries that were removed
+#   changed: the entries that were kept, not removed, because the user changed their values
 def remove_entries($settings; $owned):
   reduce $owned[] as $entry ({settings: $settings, removed: [], changed: []};
     if is_element($entry) then
@@ -75,12 +76,12 @@ def remove_entries($settings; $owned):
 
 def is_empty_container: (type == "object" or type == "array") and length == 0;
 
-# このツールが作ったオブジェクトと配列のうち、中身がなくなったものを、深いものから除く。
+# Remove the objects and arrays that this tool created and that are now empty, the deepest first.
 def remove_empty_containers($settings; $containers):
   reduce ($containers | sort_by(length) | reverse)[] as $path ($settings;
     if path_exists(.; $path) and (getpath($path) | is_empty_container) then delpaths([$path]) else . end);
 
-# 台帳の形を確かめる。正しければ真を返す。
+# Check the shape of the manifest. Return true if it is correct.
 def valid_path: type == "array" and length > 0 and all(.[]; type == "string");
 def valid_manifest:
   type == "object" and .v == 1
@@ -91,8 +92,8 @@ def valid_manifest:
   and (.containers | type) == "array"
   and all(.containers[]; valid_path);
 
-# 不要になった項目を除く。結果は {settings, removed, changed, kept} である。
-#   kept: 今回も必要なため、台帳に残す項目
+# Remove the entries that are no longer needed. The result is {settings, removed, changed, kept}.
+#   kept: the entries that are kept in the manifest because they are still needed
 def prune($current; $desired; $owned; $containers):
   entries_of($desired) as $wanted
   | ($owned | map(select(contains_entry($wanted; .) | not))) as $stale
@@ -101,10 +102,10 @@ def prune($current; $desired; $owned; $containers):
   | {settings: remove_empty_containers($result.settings; $containers),
      removed: $result.removed, changed: $result.changed, kept: $kept};
 
-# 重ね合わせの後の台帳を作る。
-#   $before: 重ね合わせの前の設定（不要な項目を除いた後）
-#   $merged: 重ね合わせの後の設定
-#   $kept: 前の台帳から引き継ぐ項目
+# Build the manifest after the merge.
+#   $before: the settings before the merge (after the entries that are no longer needed are removed)
+#   $merged: the settings after the merge
+#   $kept: the entries carried over from the previous manifest
 def next_manifest($before; $merged; $desired; $kept; $containers; $profiles):
   entries_of($desired) as $wanted
   | ($wanted | map(select(contains_entry($kept; .) or (has_entry($before; .) | not)))) as $values
@@ -120,8 +121,9 @@ def next_manifest($before; $merged; $desired; $kept; $containers; $profiles):
   | ($containers | map(select(path_exists($merged; .)))) as $still
   | {v: 1, profiles: $profiles, values: $values, containers: ($still + $created | unique)};
 
-# 台帳のない以前の導入を取り込む。今の設定にある値のうち、このツールが加えうる値（標準、すべてのプロファイル、
-# 以前の版の値）に一致するものを、台帳の項目とする。$sources は、それらの設定ファイルの配列である。
+# Adopt an older install that has no manifest. The values in the current settings that match a value this tool can add
+# (the base settings, all profiles, and the values of older versions) become the manifest entries. $sources is the
+# array of those settings files.
 def adopt($current; $sources):
   [$sources[] | entries_of(.)[]] as $candidates
   | {v: 1, profiles: [], values: ($candidates | map(select(has_entry($current; .))) | unique), containers: []};

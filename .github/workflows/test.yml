@@ -1,4 +1,4 @@
-# 全テストを macOS と Linux で実行する。release.yml からも呼ぶ。
+# Run all tests on macOS and Linux. Also called from release.yml.
 name: test
 
 on:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 全テストを実行する
+      - name: Run all tests
         env:
           TEST_SHELL: ${{ matrix.shell }}
         run: '"$TEST_SHELL" tests/run.sh'
