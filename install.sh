@@ -205,7 +205,10 @@ resolve_profiles() {
         fi
         case " $PREVIOUS " in
             *" $name "*) ;;
-            *) usage_error "the profile $name is not in use, so it cannot be removed (in use: ${PREVIOUS:- none})" ;;
+            *)
+                in_use=$(names_not_in "$PREVIOUS" "")
+                usage_error "the profile $name is not in use, so it cannot be removed (in use: ${in_use:-none})"
+                ;;
         esac
     done
     PROFILES=""

@@ -121,8 +121,9 @@ assert_contains "--remove-profile: shows the removed profile" "$output" "  Remov
 assert_not_contains "--remove-profile: removes its values" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "registry.npmjs.org"
 assert_contains "--remove-profile: keeps the values of the other profiles" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "proxy.golang.org"
 before=$(cat "$INSTALL_SETTINGS")
-install_run --os Linux --remove-profile node >/dev/null 2>&1
+output=$(install_run --os Linux --remove-profile node 2>&1)
 assert_eq "--remove-profile: exit code 2 for a profile not in use" 2 "$?"
+assert_contains "--remove-profile: shows the profiles in use" "$output" "(in use: go)"
 assert_eq "--remove-profile: changes nothing for a profile not in use" "$before" "$(cat "$INSTALL_SETTINGS")"
 output=$(install_run --os Linux --remove-all-profiles --profile node)
 assert_contains "--remove-all-profiles with --profile: uses only the added profiles" "$output" "Profiles: node"
