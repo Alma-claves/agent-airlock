@@ -207,12 +207,12 @@ The hooks run outside the sandbox, so `present` in `check` (whether the value is
 
 ## 5. Installation flow
 
-The user runs `sh install.sh --profile <name>` in their own terminal.
+The user runs `sh install.sh` in their own terminal, with `--profile`, `--remove-profile`, or `--remove-all-profiles` to change the profiles in use.
 `install.sh` works in the following order.
 
 | # | Step | Content |
 |---|---|---|
-| 48 | Assemble | Checks the chosen user-made profiles (87) with the `check` of 86, and merges the chosen profiles into `config/base.json` in order. On macOS, the `macos` profile is added automatically. On other systems, values starting with `~/Library/` are removed |
+| 48 | Assemble | Decides the profiles to use: the profiles recorded in the manifest of 51, without the ones in `--remove-profile` (all with `--remove-all-profiles`), with the ones in `--profile` added. If a name to remove is not in use or a profile in use no longer exists, it stops without writing anything. Checks the chosen user-made profiles (87) with the `check` of 86, and merges the chosen profiles into `config/base.json` in order. On macOS, the `macos` profile is added automatically. On other systems, values starting with `~/Library/` are removed |
 | 49 | Read the current settings | Reads `~/.claude/settings.json`. If it does not exist, the settings are treated as empty. If it is not a JSON object, it stops |
 | 50 | Check the destinations | If any of `~/.claude/skills/sandbox-allow`, `~/.claude/skills/mcp-onboard`, `~/.claude/skills/airlock-profile`, or `~/.claude/rules/agent-airlock` exists without the marker file, it stops, so that it does not overwrite something this tool did not place |
 | 51 | Read the manifest | Reads `~/.claude/agent-airlock.manifest.json`. If its form is wrong, it stops without writing anything. If there is no manifest but there is a skill or rule with the marker, it treats this as an install of an earlier version, and without `--adopt` it stops without writing anything. With `--adopt`, the values in the current settings that match any value of the base settings, all the bundled profiles, or `config/legacy.json` become the manifest. They are candidates regardless of the chosen profiles, so the values of profiles that were not chosen are removed in 52 |
@@ -222,10 +222,12 @@ The user runs `sh install.sh --profile <name>` in their own terminal.
 | 55 | Write the settings and the manifest | Only when there are changes, it makes a backup of the settings, writes to a temporary file, and replaces the original. If what was written cannot be read as JSON, it restores the original. It then writes the manifest in the same way, and if that fails, it returns the settings to the state before writing |
 | 56 | Place the files | Copies the three skills (`sandbox-allow`, `mcp-onboard`, `airlock-profile`) and the rules to temporary directories, puts the marker in them, and replaces the existing ones. This is done before the writing of 55. The hooks in the settings call the skill scripts, so this order keeps hooks without scripts from remaining in the settings when placing the files fails |
 
+Steps 49 to 51 run before 48, because 48 uses the manifest.
+
 With `--dry-run`, it shows the results up to just before 55 (the values to remove, the differences, and the destinations) and ends without writing anything.
 
 To update, bring the repository up to date and run the same command.
-Step 52 removes the values taken out of the base settings or a profile, and the values of profiles taken out of `--profile`.
+Step 52 removes the values taken out of the base settings or a profile, and the values of the profiles that were removed.
 
 ### 5.1 Uninstallation flow
 
@@ -309,7 +311,7 @@ The steps and what the check requires are defined in section 8 of [Allowance flo
 | 89 | Claude | Decides the kind (user-made or bundled), collects the material, and makes a draft. The user passes the content of the settings and of user-made profiles to the conversation by running `candidates` or `show` with `!` |
 | 90 | Claude | Checks the draft with the `check` of 86, and fixes or removes the refused values |
 | 91 | User | Checks the diff and the checksum with the `save` of 86, and saves with `--apply --expect`. If there are `confirm` values, also adds `--yes` |
-| 92 | User | Installs with `install.sh --profile`. `install.sh` runs the check again in 48, so the same criteria also apply to values edited by hand after saving |
+| 92 | User | Installs with `install.sh --profile` (a new profile) or `install.sh` (a profile in use). `install.sh` runs the check again in 48, so the same criteria also apply to values edited by hand after saving |
 
 User-made profiles are kept under `~/.claude`. `allow.sh` refuses to allow writing to `~/.claude`, so commands inside the sandbox cannot rewrite user-made profiles, and principle 2 holds.
 

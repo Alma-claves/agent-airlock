@@ -2,15 +2,20 @@
 # Install the Claude Code sandbox configuration into the user settings (~/.claude). It can also uninstall it.
 #
 # Usage:
-#   sh install.sh [--profile NAME[,NAME...]] [--dry-run] [--adopt]
+#   sh install.sh [--profile NAME[,NAME...]] [--remove-profile NAME[,NAME...]] [--remove-all-profiles] [--dry-run]
+#                 [--adopt]
 #   sh install.sh --uninstall [--dry-run] [--adopt]
 #   sh install.sh --list-profiles
 #   sh install.sh --version
 #
 # Options:
-#   --profile NAME   Choose additions. It can be repeated, or the names can be separated by commas. You can choose
-#                    bundled profiles (config/profiles) and your own profiles (~/.claude/agent-airlock/profiles,
-#                    made with the airlock-profile skill)
+#   --profile NAME   Add profiles to the ones in use. It can be repeated, or the names can be separated by commas. You
+#                    can choose bundled profiles (config/profiles) and your own profiles
+#                    (~/.claude/agent-airlock/profiles, made with the airlock-profile skill)
+#   --remove-profile NAME
+#                    Stop using profiles. It can be repeated, or the names can be separated by commas
+#   --remove-all-profiles
+#                    Stop using all profiles. With --profile, the profiles in --profile are added after that
 #   --uninstall      Remove from the settings only the values this tool added, and delete the skills and rules
 #   --adopt          Adopt an older install that has no manifest. Check the values to adopt with --dry-run
 #   --dry-run        Show the changes and write nothing
@@ -19,6 +24,8 @@
 #   --home PATH      The home directory to install into. The default is $HOME
 #   --os NAME        The name of the OS (Darwin, Linux, and so on). The default is the result of uname -s
 #
+# Without the options for profiles, install or update agent-airlock and keep the profiles in use. The profiles in use
+# are the ones recorded in the manifest at the last install. On macOS, macos is always in use.
 # The values this tool added are recorded in the manifest (~/.claude/agent-airlock.manifest.json).
 # When you install again, the values that are in the manifest but not in the new configuration are removed. Values
 # the user added and values the user changed are not touched.
@@ -143,39 +150,99 @@ check_profiles() {
     done
 }
 
-add_profiles() {
-    # Check the names separated by commas and add them to PROFILES.
-    remaining=$1,
+# Check the names separated by commas in the second argument, and add them to the variable named by the first
+# argument.
+add_names() {
+    remaining=$2,
     while [ -n "$remaining" ]; do
         name=${remaining%%,*}
         remaining=${remaining#*,}
         case "$name" in
             "" | *[!a-z0-9-]*) usage_error "invalid profile name: $name" ;;
         esac
-        add_profile "$name"
+        add_name "$1" "$name"
     done
 }
 
-# Use the same name only once.
-add_profile() {
-    case " $PROFILES " in
-        *" $1 "*) ;;
-        *) PROFILES="$PROFILES $1" ;;
+# Add the name in the second argument to the variable named by the first argument. Use the same name only once. The
+# first argument is always one of the fixed variable names in this file, and the name is checked before, so eval
+# runs no other code.
+add_name() {
+    eval "_names=\$$1"
+    case " $_names " in
+        *" $2 "*) ;;
+        *) eval "$1=\"\$_names \$2\"" ;;
     esac
+}
+
+# Print the names in the first argument that are not in the second argument, separated by a comma and a space.
+names_not_in() {
+    _out=""
+    for _name in $1; do
+        case " $2 " in
+            *" $_name "*) ;;
+            *) _out="$_out${_out:+, }$_name" ;;
+        esac
+    done
+    printf '%s' "$_out"
+}
+
+# Decide the profiles to use (PROFILES): the profiles in the manifest (none with --remove-all-profiles), without the
+# ones in --remove-profile, and with the ones in --profile added. On macOS, macos is added at the end. Stop if a name
+# to remove is not in use, or if a profile in use no longer exists.
+resolve_profiles() {
+    recorded=$(jq -r '.profiles // [] | .[]' "$OLD_MANIFEST") || sa_die "cannot read the profiles in $MANIFEST"
+    PREVIOUS=""
+    for name in $recorded; do
+        case "$name" in
+            "" | *[!a-z0-9-]*) sa_die "$MANIFEST has an invalid profile name: $name. Nothing was changed" ;;
+        esac
+        add_name PREVIOUS "$name"
+    done
+    for name in $REMOVE_PROFILES; do
+        if [ "$OS_NAME" = Darwin ] && [ "$name" = macos ]; then
+            usage_error "macos is always used on macOS, so it cannot be removed"
+        fi
+        case " $PREVIOUS " in
+            *" $name "*) ;;
+            *)
+                in_use=$(names_not_in "$PREVIOUS" "")
+                usage_error "the profile $name is not in use, so it cannot be removed (in use: ${in_use:-none})"
+                ;;
+        esac
+    done
+    PROFILES=""
+    if [ "$REMOVE_ALL" -eq 0 ]; then
+        for name in $PREVIOUS; do
+            case " $REMOVE_PROFILES " in
+                *" $name "*) continue ;;
+            esac
+            if [ ! -f "$PROFILES_DIR/$name.json" ] && [ ! -f "$USER_PROFILES_DIR/$name.json" ]; then
+                sa_die "the profile $name is in use but no longer exists. Nothing was changed. To stop using it, run this again with --remove-profile $name"
+            fi
+            add_name PROFILES "$name"
+        done
+    fi
+    for name in $ADD_PROFILES; do
+        add_name PROFILES "$name"
+    done
+    [ "$OS_NAME" != Darwin ] || add_name PROFILES macos
 }
 
 parse_options() {
     while [ $# -gt 0 ]; do
         case "$1" in
-            --profile | --home | --os)
+            --profile | --remove-profile | --home | --os)
                 [ $# -ge 2 ] || usage_error "$1 needs a value"
                 case "$1" in
-                    --profile) add_profiles "$2" ;;
+                    --profile) add_names ADD_PROFILES "$2" ;;
+                    --remove-profile) add_names REMOVE_PROFILES "$2" ;;
                     --home) HOME_DIR=$2 ;;
                     --os) OS_NAME=$2 ;;
                 esac
                 shift 2
                 ;;
+            --remove-all-profiles) REMOVE_ALL=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
             --uninstall) UNINSTALL=1; shift ;;
             --adopt) ADOPT=1; shift ;;
@@ -184,9 +251,17 @@ parse_options() {
             *) usage_error "unknown argument: $1" ;;
         esac
     done
-    if [ "$UNINSTALL" -eq 1 ] && [ -n "$PROFILES" ]; then
-        usage_error "--uninstall and --profile cannot be used together"
+    if [ "$UNINSTALL" -eq 1 ] && { [ -n "$ADD_PROFILES" ] || [ -n "$REMOVE_PROFILES" ] || [ "$REMOVE_ALL" -eq 1 ]; }; then
+        usage_error "--uninstall cannot be used with --profile, --remove-profile, or --remove-all-profiles"
     fi
+    if [ "$REMOVE_ALL" -eq 1 ] && [ -n "$REMOVE_PROFILES" ]; then
+        usage_error "--remove-all-profiles and --remove-profile cannot be used together"
+    fi
+    for name in $REMOVE_PROFILES; do
+        case " $ADD_PROFILES " in
+            *" $name "*) usage_error "the profile $name is in both --profile and --remove-profile" ;;
+        esac
+    done
 }
 
 require_jq() {
@@ -196,9 +271,6 @@ require_jq() {
 
 # Combine the base settings and the chosen profiles into one JSON.
 build_desired() {
-    if [ "$OS_NAME" = Darwin ]; then
-        add_profile macos
-    fi
     set -- "$ROOT_DIR/config/base.json"
     for name in $PROFILES; do
         path=$(profile_path "$name") || exit 2
@@ -319,6 +391,12 @@ print_profiles() {
         labels="$labels${labels:+, }$label"
     done
     printf 'Profiles: %s\n' "${labels:-none}"
+    if [ "$MANIFEST_EXISTED" = yes ]; then
+        added=$(names_not_in "$PROFILES" "$PREVIOUS")
+        removed=$(names_not_in "$PREVIOUS" "$PROFILES")
+        [ -z "$added" ] || printf '  Added: %s\n' "$added"
+        [ -z "$removed" ] || printf '  Removed: %s\n' "$removed"
+    fi
     if [ -s "$WORK_DIR/confirm" ]; then
         printf '\nCheck these values of your own profiles:\n'
         cat "$WORK_DIR/confirm"
@@ -441,14 +519,15 @@ same_json() {
 
 run_install() {
     SOURCE_VERSION=$(source_version) || exit 2
-    check_profiles
-    build_desired
     read_current
     check_destination "$SKILL_DESTINATION"
     check_destination "$ONBOARD_DESTINATION"
     check_destination "$PROFILE_DESTINATION"
     check_destination "$RULE_DESTINATION"
     read_manifest
+    resolve_profiles
+    check_profiles
+    build_desired
     prune_settings
     stop_on_conflicts
     merge_settings
@@ -552,6 +631,10 @@ main() {
     HOME_DIR=${HOME:-}
     OS_NAME=""
     PROFILES=""
+    ADD_PROFILES=""
+    REMOVE_PROFILES=""
+    REMOVE_ALL=0
+    PREVIOUS=""
     DRY_RUN=0
     UNINSTALL=0
     ADOPT=0

@@ -4,6 +4,10 @@ This file records the changes that matter to users, by version. For how to write
 
 ## Unreleased
 
+### Changed
+
+- `sh install.sh` without `--profile` now keeps the profiles in use. `--profile` adds to them, `--remove-profile` removes some, and `--remove-all-profiles` removes all. Before, profiles you did not list were removed
+
 ## 0.2.0 - 2026-12-13
 
 ### Added

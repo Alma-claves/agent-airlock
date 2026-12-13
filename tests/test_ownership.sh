@@ -43,11 +43,11 @@ assert_not_contains "base settings change: removes the value taken out" "$(jq -c
 assert_contains "base settings change: keeps the other values" "$(jq -c .sandbox.excludedCommands "$OWN_SETTINGS")" "git fetch origin"
 assert_eq "base settings change: also takes it out of the manifest" 0 "$(jq '[.values[] | select(.path == ["sandbox", "excludedCommands"] and .element == "git fetch --all --prune")] | length' "$OWN_MANIFEST")"
 
-# 2. When a profile is left out and the tool is installed again, only the values of that profile are removed.
+# 2. When a profile is removed with --remove-profile, only the values of that profile are removed.
 own_reset 2
 own_run --profile node >/dev/null
 assert_contains "profile removal: the value is there before the install" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "registry.npmjs.org"
-own_run >/dev/null
+own_run --remove-profile node >/dev/null
 assert_not_contains "profile removal: removes the values of the profile" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "registry.npmjs.org"
 assert_contains "profile removal: keeps the values of the base settings" "$(jq -c .sandbox.network.allowedDomains "$OWN_SETTINGS")" "github.com"
 # Only the value of the base settings (the denial of writes to ~/.claude/skills) stays.

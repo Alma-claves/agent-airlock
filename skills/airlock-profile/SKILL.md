@@ -121,7 +121,7 @@ sh ~/.claude/skills/airlock-profile/scripts/profile.sh save /absolute/path/rust.
 - Claude does not show the value of `expect:`. The value ties what the user checked to what is saved.
 - When there are `confirm` values, add `--yes` to the second line.
 
-After saving, the `next:` line shows the install command. The user runs it in the agent-airlock repository, checks the differences, and then runs it without `--dry-run`. List every profile in use in `--profile`. The values of a profile that is not listed are removed from the settings. After installing, the user reopens the session.
+After saving, the `next:` line shows the install command. The user runs it in the agent-airlock repository, checks the differences, and then runs it without `--dry-run`. For a new profile, the command adds it with `--profile`. For a profile already in use, the command has no `--profile`, because `install.sh` keeps the profiles in use. After installing, the user reopens the session.
 
 ### Bundled profile
 
@@ -140,6 +140,6 @@ When the user comes back after reopening the session, run one download command o
 
 ## What this skill does not cover
 
-- Stopping the use of a profile: remove its name from `--profile` and run `install.sh`. For the user's own profile, the user deletes the file
+- Stopping the use of a profile: run `install.sh --remove-profile <name>`. For the user's own profile, the user deletes the file
 - Changes to the base settings (`config/base.json`)
 - Allowing and denying MCP tools (the mcp-onboard skill), and additional directories (`allow.sh add dir`)
