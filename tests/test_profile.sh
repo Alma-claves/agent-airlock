@@ -193,7 +193,7 @@ done
 assert_empty "profile.sh: has no non-ASCII character right after a variable" \
     "$(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~]' "$PROFILE_SCRIPT" | LC_ALL=C grep -vE '^[0-9]+:[[:space:]]*#')"
 
-# install.sh: adds your own profile, and removes it when it is left out.
+# install.sh: adds your own profile, and removes it with --remove-profile.
 profile_install() {
     "$TEST_SHELL" install.sh --home "$PROFILE_HOME" --os Linux "$@"
 }
@@ -215,8 +215,8 @@ else
 fi
 "$TEST_SHELL" "$PROFILE_HOME/.claude/skills/airlock-profile/scripts/profile.sh" check "$PROFILE_SAVED" --home "$PROFILE_HOME" >/dev/null
 assert_eq "install: the installed script runs" 0 "$?"
-profile_install --profile node >/dev/null
-assert_not_contains "install: removes the values of your own profile that was left out" "$(jq -c .sandbox.network.allowedDomains "$PROFILE_HOME/.claude/settings.json")" "static.crates.io"
+profile_install --remove-profile rust >/dev/null
+assert_not_contains "install: removes the values of your own profile that was removed" "$(jq -c .sandbox.network.allowedDomains "$PROFILE_HOME/.claude/settings.json")" "static.crates.io"
 
 # install.sh: changes nothing for your own profile with a refused value, or with the same name as a bundled profile.
 before=$(cat "$PROFILE_HOME/.claude/settings.json")
