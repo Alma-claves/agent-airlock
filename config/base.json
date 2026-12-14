@@ -20,7 +20,9 @@
       "gh run list *",
       "gh run watch *",
       "gh issue view *",
-      "gh issue list *"
+      "gh issue list *",
+      "~/.claude/skills/sandbox-allow/scripts/publish.sh push",
+      "~/.claude/skills/sandbox-allow/scripts/publish.sh pr *"
     ],
     "credentials": {
       "files": [
@@ -86,7 +88,9 @@
       "Bash(gh run list *)",
       "Bash(gh run watch *)",
       "Bash(gh issue view *)",
-      "Bash(gh issue list *)"
+      "Bash(gh issue list *)",
+      "Bash(~/.claude/skills/sandbox-allow/scripts/publish.sh push)",
+      "Bash(~/.claude/skills/sandbox-allow/scripts/publish.sh pr *)"
     ],
     "deny": [
       "Edit(~/.claude/skills/**)",

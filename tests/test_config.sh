@@ -106,3 +106,14 @@ assert_eq "base.json: blocks when the mcp hook fails" true \
 WRITE_DENY_LIST='["~/.gradle", "~/.m2", "~/.npm", "~/Library/pnpm", "~/.local/share/pnpm", "~/.cache/node/corepack"]'
 assert_empty "profiles: does not allow writing to places that can run outside the sandbox" \
     "$(jq -r --argjson bad "$WRITE_DENY_LIST" '(.sandbox.filesystem.allowWrite // [])[] | select(. as $v | $bad | index($v))' config/profiles/*.json)"
+
+# Claude pushes and opens PRs only through publish.sh, which checks the repository first (section 10 of
+# docs/architecture.md). Only its two forms run outside the sandbox and are allowed, and the direct forms stay denied.
+assert_eq "base.json: excludedCommands has only the two forms of publish.sh" \
+    '["~/.claude/skills/sandbox-allow/scripts/publish.sh push","~/.claude/skills/sandbox-allow/scripts/publish.sh pr *"]' \
+    "$(jq -c '[.sandbox.excludedCommands[] | select(contains("publish.sh"))]' config/base.json)"
+assert_eq "base.json: allow has only the two forms of publish.sh" \
+    '["Bash(~/.claude/skills/sandbox-allow/scripts/publish.sh push)","Bash(~/.claude/skills/sandbox-allow/scripts/publish.sh pr *)"]' \
+    "$(jq -c '[.permissions.allow[] | select(contains("publish.sh"))]' config/base.json)"
+assert_eq "base.json: git push and gh pr create stay in deny" 3 \
+    "$(jq '[.permissions.deny[] | select(. == "Bash(git push *)" or . == "Bash(git * push *)" or . == "Bash(gh pr create *)")] | length' config/base.json)"
