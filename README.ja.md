@@ -40,7 +40,7 @@ sh install.sh --profile node             # 導入する
 
 プロファイルは、言語やツールごとに必要な追加の設定をまとめたものです。パッケージの取得先、キャッシュの置き場所、サンドボックスの外で動かすコマンドなどが含まれます。どの環境でも使う標準の設定に、選んだプロファイルの設定を重ねて導入します。
 
-`--profile node,jvm` のように「,」で区切って複数を指定できます。macOS では `macos` を自動で加えます。
+`--profile node,jvm` のように「,」で区切って複数を指定できます。macOS では `macos` を自動で加えます。選んだプロファイルは記録され、更新のときの `sh install.sh` はそれを残します。あとから足すときは `--profile go`、使うのをやめるときは `--remove-profile jvm`、すべてやめるときは `--remove-all-profiles` を付けます。
 
 | プロファイル | 用途 | 注意 |
 |---|---|---|
@@ -66,7 +66,7 @@ sh install.sh --profile node             # 導入する
 | 通信 | 接続できるのは GitHub のホストだけです。ほかの接続先は、確認なしで拒否します |
 | 認証情報の読み取り | `~/.ssh`、`~/.aws`、`~/.config/gh`、`~/.claude.json` などは、コマンドからもファイル操作ツールからも読めません |
 | `git fetch`、`gh` の読み取り | 認証情報を使うため、サンドボックスの外で承認なしに実行します。`git fetch` は、`git fetch origin` など引数を固定した形に限ります |
-| `git push`、履歴の書き換え、PR の作成やマージ | Claude は実行できません。必要なときは、利用者がプロンプトで `!` を付けて実行します |
+| `git push`、履歴の書き換え、PR の作成やマージ | Claude は直接は実行できません。現在のブランチの push と PR の作成だけは、`sandbox-allow` スキルの `publish.sh` を通して行います。このスクリプトは、保護されたブランチ（`main`、`master`、`develop`、既定のブランチ）、pre-push フック、Git LFS、検査できない設定を断ります。履歴の書き換えとマージは、利用者がプロンプトで `!` を付けて実行します |
 | auto mode の承認プロンプト | スキルに同梱したスクリプトの単純な呼び出しだけを許可します。それ以外は拒否し、Claude のルールに従って書き直すよう短い文で伝えます |
 | MCP のツール | 利用者が許可したツールだけを呼び出せます |
 
@@ -111,8 +111,8 @@ sh "$A" add mcpdeny mcp__example__create_item --reason "使い道"
 ```bash
 git pull
 sh install.sh --version                  # 手元の版と、導入済みの版を確かめる
-sh install.sh --dry-run --profile node   # 変更の内容を確かめる
-sh install.sh --profile node             # 更新する
+sh install.sh --dry-run                  # 変更の内容を確かめる
+sh install.sh                            # 更新する（使っているプロファイルは残る）
 
 sh install.sh --uninstall --dry-run      # 解除する内容を確かめる
 sh install.sh --uninstall                # 解除する

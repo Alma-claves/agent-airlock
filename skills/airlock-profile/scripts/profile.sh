@@ -289,13 +289,14 @@ sha256_of() {
     printf '%s' "$_sum"
 }
 
-# Print the profiles in the current manifest with the name in the first argument added, separated by commas. install.sh
-# adds macos on its own.
-next_profiles() {
+# Print the option of install.sh for the saved profile in the first argument: nothing if the profile is already in
+# use (recorded in the manifest), and --profile NAME otherwise.
+next_option() {
     _manifest="$HOME_DIR/.claude/agent-airlock.manifest.json"
-    [ -f "$_manifest" ] || { printf '%s' "$1"; return; }
-    jq -r --arg name "$1" '[.profiles[]? | select(. != "macos" and . != $name)] + [$name] | join(",")' "$_manifest" 2>/dev/null \
-        || printf '%s' "$1"
+    if [ -f "$_manifest" ] && jq -e --arg name "$1" '.profiles // [] | index($name) != null' "$_manifest" >/dev/null 2>&1; then
+        return
+    fi
+    printf ' --profile %s' "$1"
 }
 
 run_save() {
@@ -332,9 +333,9 @@ run_save() {
     fi
     sa_write_atomic "$destination" "$WORK_DIR/profile" || sa_die "cannot write to $destination"
     sa_out written yes
-    profiles=$(next_profiles "$name")
+    option=$(next_option "$name")
     sa_out next "run these in the agent-airlock repository, checking the first before the second"
-    printf '  sh install.sh --dry-run --profile %s\n  sh install.sh --profile %s\n' "$profiles" "$profiles"
+    printf '  sh install.sh --dry-run%s\n  sh install.sh%s\n' "$option" "$option"
 }
 
 run_show() {

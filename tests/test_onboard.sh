@@ -320,12 +320,13 @@ assert_empty "SKILL.md: the example list is only ASCII" \
 assert_contains "SKILL.md: the value of expect comes from the output of the default run by the user" "$ONBOARD_SKILL" "with the value of \`expect:\` from the output of the first line that the user ran in their own terminal"
 assert_contains "SKILL.md: Claude does not show the value of expect" "$ONBOARD_SKILL" "Claude does not show the value of \`expect:\`"
 
-# The note that gives the number of copies of the code that finds the location lists 5 places.
-assert_empty "scripts: no note says there are 4 copies" \
-    "$(grep -n 'change all 4 places' skills/sandbox-allow/scripts/*.sh "$ONBOARD_SCRIPT")"
+# The note that gives the number of copies of the code that finds the location lists 6 places.
+assert_empty "scripts: no note says there are 5 copies" \
+    "$(grep -n 'change all 5 places' skills/sandbox-allow/scripts/*.sh "$ONBOARD_SCRIPT")"
 for script in skills/sandbox-allow/scripts/allow.sh skills/sandbox-allow/scripts/deny-prompt-hook.sh \
-    skills/sandbox-allow/scripts/detect-hook.sh skills/sandbox-allow/scripts/mcp-allow-hook.sh "$ONBOARD_SCRIPT"; do
-    assert_contains "${script}: says there are 5 copies" "$(cat "$script")" "change all 5 places"
+    skills/sandbox-allow/scripts/detect-hook.sh skills/sandbox-allow/scripts/mcp-allow-hook.sh \
+    skills/sandbox-allow/scripts/publish.sh "$ONBOARD_SCRIPT"; do
+    assert_contains "${script}: says there are 6 copies" "$(cat "$script")" "change all 6 places"
 done
 
 for aspect in "Operator and implementation" "Type" "Authentication" "Write tools" "Outside input" "Annotations"; do

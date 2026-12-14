@@ -40,7 +40,7 @@ After installing, restart Claude Code and check the settings in the Config tab o
 
 A profile is a set of extra settings for one language or tool, such as where packages are downloaded from, where caches are kept, and which commands run outside the sandbox. The profiles you choose are added on top of the base settings, which are used in every environment.
 
-Separate profiles with a comma to choose more than one, as in `--profile node,jvm`. On macOS, `macos` is added automatically.
+Separate profiles with a comma to choose more than one, as in `--profile node,jvm`. On macOS, `macos` is added automatically. The profiles you choose are recorded, and `sh install.sh` keeps them when you update. Add one later with `--profile go`, stop using one with `--remove-profile jvm`, and stop using all with `--remove-all-profiles`.
 
 | Profile | For | Notes |
 |---|---|---|
@@ -66,7 +66,7 @@ With the base settings, each operation is handled as follows.
 | Network | Only GitHub hosts can be reached. Other hosts are denied without asking |
 | Reading credentials | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude.json`, and others cannot be read by commands or by the file tools |
 | `git fetch` and read operations of `gh` | Run outside the sandbox without approval, because they need credentials. `git fetch` is limited to forms with fixed arguments, such as `git fetch origin` |
-| `git push`, rewriting history, creating or merging PRs | Claude cannot run them. When you need one, run it yourself at the prompt with `!` |
+| `git push`, rewriting history, creating or merging PRs | Claude cannot run them directly. It pushes the current branch and opens a PR only through `publish.sh` of the `sandbox-allow` skill, which refuses protected branches (`main`, `master`, `develop`, and the default branch), pre-push hooks, Git LFS, and settings it cannot check. Rewriting history and merging stay with you: run them yourself at the prompt with `!` |
 | Approval prompts in auto mode | Only simple calls to scripts bundled with a skill are allowed. Everything else is denied, with a short message that tells Claude to rewrite the command according to its rules |
 | MCP tools | Only the tools you allowed can be called |
 
@@ -111,8 +111,8 @@ You do not need to allow or deny tools you do not use. To add a new MCP server, 
 ```bash
 git pull
 sh install.sh --version                  # See the version you have here and the one installed
-sh install.sh --dry-run --profile node   # Check what will change
-sh install.sh --profile node             # Update
+sh install.sh --dry-run                  # Check what will change
+sh install.sh                            # Update (the profiles in use are kept)
 
 sh install.sh --uninstall --dry-run      # Check what will be removed
 sh install.sh --uninstall                # Uninstall

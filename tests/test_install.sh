@@ -30,6 +30,9 @@ assert_eq "new: registers the mcp hook" 1 \
 if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/mcp-allow-hook.sh" ]; then pass; else fail "new: places the mcp hook"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/SKILL.md" ]; then pass; else fail "new: places the skill"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/allow.sh" ]; then pass; else fail "new: places the script"; fi
+if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/publish.sh" ]; then pass; else fail "new: places publish.sh"; fi
+# The settings run publish.sh by its path, so that the prompt hook does not read the pattern as one for sh.
+if [ -x "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/publish.sh" ]; then pass; else fail "new: publish.sh can be executed"; fi
 if [ -f "$INSTALL_HOME/.claude/rules/agent-airlock/sandbox.md" ]; then pass; else fail "new: places the rules"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "new: places the mcp-onboard skill"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/scripts/apply-list.sh" ]; then pass; else fail "new: places the script that writes the list"; fi
@@ -92,13 +95,72 @@ assert_eq "OS: adds macos automatically on macOS" '["com.apple.trustd.agent"]' "
 
 # A profile chosen more than once is used only once.
 install_run --os Darwin --profile macos,node,node >/dev/null
-assert_eq "profile: records it in the manifest without duplicates" '["macos","node"]' "$(jq -c .profiles "$INSTALL_HOME/.claude/agent-airlock.manifest.json")"
+assert_eq "profile: records it in the manifest without duplicates" '["node","macos"]' "$(jq -c .profiles "$INSTALL_HOME/.claude/agent-airlock.manifest.json")"
 
 # A relative path in --home. When the settings already exist, the same place is used too.
 INSTALL_ROOT=$(pwd -P)
-(cd "$INSTALL_WORK" && "$TEST_SHELL" "$INSTALL_ROOT/install.sh" --home "${INSTALL_HOME##*/}" --os Linux) >/dev/null
+(cd "$INSTALL_WORK" && "$TEST_SHELL" "$INSTALL_ROOT/install.sh" --home "${INSTALL_HOME##*/}" --os Linux --remove-profile macos) >/dev/null
 assert_eq "--home: succeeds with a relative path" 0 "$?"
 assert_eq "--home: changes the same settings with a relative path" null "$(jq -c .sandbox.network.allowMachLookup "$INSTALL_SETTINGS")"
+
+# The profiles in use are kept. --profile adds, --remove-profile removes some, and --remove-all-profiles removes all.
+install_home_reset 15
+INSTALL_MANIFEST="$INSTALL_HOME/.claude/agent-airlock.manifest.json"
+install_run --os Linux --profile node >/dev/null
+output=$(install_run --os Linux)
+assert_eq "profiles in use: succeeds without --profile" 0 "$?"
+assert_contains "profiles in use: keeps them without --profile" "$output" "Profiles: node"
+assert_not_contains "profiles in use: shows no change when nothing changes" "$output" "  Added:"
+assert_contains "profiles in use: keeps their values" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "registry.npmjs.org"
+output=$(install_run --os Linux --profile go --dry-run)
+assert_contains "--profile (dry run): shows the added profile" "$output" "  Added: go"
+assert_eq "--profile (dry run): does not change the manifest" '["node"]' "$(jq -c .profiles "$INSTALL_MANIFEST")"
+output=$(install_run --os Linux --profile go)
+assert_contains "--profile: adds to the profiles in use" "$output" "Profiles: node, go"
+assert_eq "--profile: records both in the manifest" '["node","go"]' "$(jq -c .profiles "$INSTALL_MANIFEST")"
+output=$(install_run --os Linux --remove-profile node)
+assert_contains "--remove-profile: keeps the other profiles" "$output" "Profiles: go"
+assert_contains "--remove-profile: shows the removed profile" "$output" "  Removed: node"
+assert_not_contains "--remove-profile: removes its values" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "registry.npmjs.org"
+assert_contains "--remove-profile: keeps the values of the other profiles" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "proxy.golang.org"
+before=$(cat "$INSTALL_SETTINGS")
+output=$(install_run --os Linux --remove-profile node 2>&1)
+assert_eq "--remove-profile: exit code 2 for a profile not in use" 2 "$?"
+assert_contains "--remove-profile: shows the profiles in use" "$output" "(in use: go)"
+assert_eq "--remove-profile: changes nothing for a profile not in use" "$before" "$(cat "$INSTALL_SETTINGS")"
+output=$(install_run --os Linux --remove-all-profiles --profile node)
+assert_contains "--remove-all-profiles with --profile: uses only the added profiles" "$output" "Profiles: node"
+assert_contains "--remove-all-profiles with --profile: shows the removed profiles" "$output" "  Removed: go"
+output=$(install_run --os Linux --remove-all-profiles)
+assert_contains "--remove-all-profiles: uses no profile" "$output" "Profiles: none"
+assert_eq "--remove-all-profiles: records no profile" '[]' "$(jq -c .profiles "$INSTALL_MANIFEST")"
+assert_not_contains "--remove-all-profiles: removes the values of the profiles" "$(jq -c .sandbox.network.allowedDomains "$INSTALL_SETTINGS")" "registry.npmjs.org"
+# A profile in use that no longer exists, and a manifest with an invalid profile name, stop with no change.
+install_run --os Linux --profile node >/dev/null
+jq '.profiles = ["node", "gone"]' "$INSTALL_MANIFEST" > "$INSTALL_WORK/manifest15.json"
+cp "$INSTALL_WORK/manifest15.json" "$INSTALL_MANIFEST"
+before=$(cat "$INSTALL_SETTINGS")
+output=$(install_run --os Linux 2>&1)
+assert_eq "missing profile: exit code 1" 1 "$?"
+assert_contains "missing profile: tells how to stop using it" "$output" "run this again with --remove-profile gone"
+assert_eq "missing profile: changes nothing" "$before" "$(cat "$INSTALL_SETTINGS")"
+install_run --os Linux --remove-profile gone >/dev/null
+assert_eq "missing profile: can be removed with --remove-profile" '["node"]' "$(jq -c .profiles "$INSTALL_MANIFEST")"
+jq '.profiles = ["../x"]' "$INSTALL_MANIFEST" > "$INSTALL_WORK/manifest15.json"
+cp "$INSTALL_WORK/manifest15.json" "$INSTALL_MANIFEST"
+install_run --os Linux >/dev/null 2>&1
+assert_eq "manifest: exit code 1 for an invalid profile name" 1 "$?"
+# Wrong combinations of options are usage errors.
+install_run --os Linux --profile go --remove-profile go >/dev/null 2>&1
+assert_eq "options: exit code 2 for the same name in --profile and --remove-profile" 2 "$?"
+install_run --os Linux --remove-all-profiles --remove-profile go >/dev/null 2>&1
+assert_eq "options: exit code 2 for --remove-all-profiles with --remove-profile" 2 "$?"
+install_run --os Linux --uninstall --remove-all-profiles >/dev/null 2>&1
+assert_eq "options: exit code 2 for --uninstall with --remove-all-profiles" 2 "$?"
+install_home_reset 16
+install_run --os Darwin >/dev/null
+install_run --os Darwin --remove-profile macos >/dev/null 2>&1
+assert_eq "macOS: exit code 2 for removing macos" 2 "$?"
 
 install_home_reset 5
 install_run --os Linux --profile nosuch >/dev/null 2>&1

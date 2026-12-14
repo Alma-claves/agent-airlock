@@ -29,10 +29,10 @@ deny_fallback() {
 command -v jq >/dev/null 2>&1 || deny_fallback
 # Find the location of the script without outside tools (dirname). If a tool failed, the lib.sh in the working
 # directory would be loaded. This runs before lib.sh is loaded, so it cannot be shared: allow.sh, deny-prompt-hook.sh,
-# detect-hook.sh, mcp-allow-hook.sh, and apply-list.sh of the mcp-onboard skill have the same code. When you change
-# it, change all 5 places.
-# Only the way to stop on a failure differs by the role of the script (exit 2 in allow.sh and apply-list.sh, exit 0
-# in detect-hook.sh and deny-prompt-hook.sh, deny_fallback in mcp-allow-hook.sh).
+# detect-hook.sh, mcp-allow-hook.sh, publish.sh, and apply-list.sh of the mcp-onboard skill have the same code. When
+# you change it, change all 6 places.
+# Only the way to stop on a failure differs by the role of the script (exit 2 in allow.sh, apply-list.sh, and
+# publish.sh, exit 0 in detect-hook.sh and deny-prompt-hook.sh, deny_fallback in mcp-allow-hook.sh).
 # $0 has no / when a script in the working directory was run by its name alone. It also has no / when the shell
 # found it in PATH, so stop if the script is not in the working directory.
 case $0 in
