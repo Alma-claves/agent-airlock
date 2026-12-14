@@ -6,6 +6,8 @@
 
 ## 未リリース
 
+## 0.3.0 - 2026-12-14
+
 ### 追加
 
 - `sandbox-allow` スキルの `publish.sh` を足した。Claude が、リポジトリの設定、リモート、ブランチ、本文のファイルを検査してから、承認なしで現在のブランチを push し PR を作れる。`git push` と `gh pr create` そのものは拒否したまま。`sh install.sh` で入る
