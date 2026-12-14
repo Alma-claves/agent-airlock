@@ -219,4 +219,121 @@ output=$(
 assert_eq "push fails: exit code 1" 1 "$?"
 assert_contains "push fails: shows the result" "$output" "result: failed"
 
+# Check that pr refused in the directory of argument 2 with the arguments after it, and ran no gh.
+publish_assert_pr_refused() {
+    label=$1
+    shift
+    output=$(publish_run "$@")
+    assert_eq "$label: exit code 1" 1 "$?"
+    assert_contains "$label: refused" "$output" "result: refused"
+    assert_eq "$label: runs no gh" "" "$(cat "$PUBLISH_GH_LOG")"
+}
+
+# Check that pr stopped with wrong usage and ran no gh.
+publish_assert_pr_usage() {
+    label=$1
+    shift
+    output=$(publish_run "$@")
+    assert_eq "$label: exit code 2" 2 "$?"
+    assert_eq "$label: runs no gh" "" "$(cat "$PUBLISH_GH_LOG")"
+}
+
+publish_repo pr
+PR_TOP=$PUBLISH_REPO
+printf '%s\n' 'The body.' > "$PR_TOP/body.md"
+
+# A PR goes from the current branch to the base, in the repository of origin.
+output=$(publish_run "$PR_TOP" pr --base develop --title 'feat: x' --body-file body.md)
+assert_eq "pr: exit code 0" 0 "$?"
+assert_contains "pr: shows the result" "$output" "result: created"
+assert_contains "pr: shows the output of gh" "$output" "https://github.com/o/r/pull/1"
+assert_eq "pr: runs gh pr create with the repository of origin and the current branch" \
+    "pr create --repo o/r --base develop --head feat/x --title feat: x --body-file $PR_TOP/body.md" \
+    "$(cat "$PUBLISH_GH_LOG")"
+output=$(publish_run "$PR_TOP" pr --base develop --title 'feat: x' --body-file body.md --draft)
+assert_eq "pr --draft: exit code 0" 0 "$?"
+case $(cat "$PUBLISH_GH_LOG") in
+    *" --draft") pass ;;
+    *) fail "pr --draft: passes --draft to gh" "$(cat "$PUBLISH_GH_LOG")" ;;
+esac
+mkdir -p "$PR_TOP/sub"
+output=$(publish_run "$PR_TOP/sub" pr --base develop --title 'feat: x' --body-file ../body.md)
+assert_eq "pr from a subdirectory with a relative body file: exit code 0" 0 "$?"
+assert_contains "pr from a subdirectory: the body file is an absolute path" "$(cat "$PUBLISH_GH_LOG")" \
+    "--body-file $PR_TOP/body.md"
+
+# Wrong usage.
+publish_assert_pr_usage "pr without --base" "$PR_TOP" pr --title t --body-file body.md
+publish_assert_pr_usage "pr without --title" "$PR_TOP" pr --base develop --body-file body.md
+publish_assert_pr_usage "pr without --body-file" "$PR_TOP" pr --base develop --title t
+publish_assert_pr_usage "pr with --base twice" "$PR_TOP" pr --base develop --base main --title t --body-file body.md
+publish_assert_pr_usage "pr with --fill" "$PR_TOP" pr --base develop --title t --body-file body.md --fill
+publish_assert_pr_usage "pr with --base and no value" "$PR_TOP" pr --title t --body-file body.md --base
+
+# The base and the title.
+publish_assert_pr_refused "pr to a base that starts with -" "$PR_TOP" pr --base -x --title t --body-file body.md
+publish_assert_pr_refused "pr to a base with a space" "$PR_TOP" pr --base 'a b' --title t --body-file body.md
+publish_assert_pr_refused "pr to the current branch" "$PR_TOP" pr --base feat/x --title t --body-file body.md
+publish_assert_pr_refused "pr with an empty title" "$PR_TOP" pr --base develop --title '' --body-file body.md
+publish_assert_pr_refused "pr with a newline in the title" "$PR_TOP" pr --base develop --title 'a
+b' --body-file body.md
+assert_contains "pr with a newline in the title: no command for the user" "$output" "user_command: none"
+long_title=$(printf '%257s' '' | tr ' ' a)
+publish_assert_pr_refused "pr with a title of 257 characters" "$PR_TOP" pr --base develop --title "$long_title" \
+    --body-file body.md
+output=$(publish_run "$PR_TOP" pr --base develop --title "${long_title#a}" --body-file body.md)
+assert_eq "pr with a title of 256 characters: exit code 0" 0 "$?"
+
+# The body file.
+printf '%s\n' 'Outside.' > "$PUBLISH_WORK/outside.md"
+publish_assert_pr_refused "pr with a body file outside the work tree" "$PR_TOP" pr --base develop --title t \
+    --body-file "$PUBLISH_WORK/outside.md"
+ln -s "$PUBLISH_WORK/outside.md" "$PR_TOP/link.md"
+publish_assert_pr_refused "pr with a symlink as the body file" "$PR_TOP" pr --base develop --title t \
+    --body-file link.md
+ln -s "$PUBLISH_WORK" "$PR_TOP/linked-directory"
+publish_assert_pr_refused "pr with a symlink in the path of the body file" "$PR_TOP" pr --base develop --title t \
+    --body-file linked-directory/outside.md
+printf '%s\n' 'Hard.' > "$PR_TOP/hard.md"
+ln "$PR_TOP/hard.md" "$PUBLISH_WORK/hard-link.md"
+publish_assert_pr_refused "pr with a body file that has a hard link" "$PR_TOP" pr --base develop --title t \
+    --body-file hard.md
+printf '%65537s' '' > "$PR_TOP/large.md"
+publish_assert_pr_refused "pr with a body file of 65537 bytes" "$PR_TOP" pr --base develop --title t \
+    --body-file large.md
+printf '%65536s' '' > "$PR_TOP/limit.md"
+output=$(publish_run "$PR_TOP" pr --base develop --title t --body-file limit.md)
+assert_eq "pr with a body file of 65536 bytes: exit code 0" 0 "$?"
+publish_assert_pr_refused "pr with a body file that does not exist" "$PR_TOP" pr --base develop --title t \
+    --body-file missing.md
+publish_assert_pr_refused "pr with the work tree as the body file" "$PR_TOP" pr --base develop --title t \
+    --body-file .
+
+# The command for the user is quoted for the shell and keeps --draft.
+publish_assert_pr_refused "pr with a quote in the title" "$PR_TOP" pr --base develop --title "it's x" \
+    --body-file "$PUBLISH_WORK/outside.md" --draft
+assert_contains "pr with a quote in the title: the title is quoted" "$output" "--title 'it'\\''s x'"
+case $output in
+    *"user_command: "*" --draft"*) pass ;;
+    *) fail "pr with --draft that is refused: the command for the user keeps --draft" "$output" ;;
+esac
+
+# The current branch.
+publish_repo pr-detached
+printf '%s\n' 'Body.' > "$PUBLISH_REPO/body.md"
+publish_git -C "$PUBLISH_REPO" checkout -q --detach
+publish_assert_pr_refused "pr with a detached HEAD" "$PUBLISH_REPO" pr --base develop --title t --body-file body.md
+assert_contains "pr with a detached HEAD: no command for the user" "$output" "user_command: none"
+publish_repo pr-main main
+printf '%s\n' 'Body.' > "$PUBLISH_REPO/body.md"
+output=$(publish_run "$PUBLISH_REPO" pr --base develop --title t --body-file body.md)
+assert_eq "pr from main: exit code 0 (the name of the head is not refused)" 0 "$?"
+assert_contains "pr from main: the head is main" "$(cat "$PUBLISH_GH_LOG")" "--head main"
+
+# The settings and the remote are checked as for push.
+publish_repo pr-key
+printf '%s\n' 'Body.' > "$PUBLISH_REPO/body.md"
+publish_git -C "$PUBLISH_REPO" config core.sshCommand evil
+publish_assert_pr_refused "pr with core.sshCommand" "$PUBLISH_REPO" pr --base develop --title t --body-file body.md
+
 rm -rf "$PUBLISH_WORK"

@@ -33,6 +33,9 @@ export LC_ALL
 
 USAGE="Usage: sh publish.sh push | sh publish.sh pr --base BRANCH --title TEXT --body-file PATH [--draft]"
 PROTECTED_BRANCHES="main master develop"
+MAX_BASE_LENGTH=255
+MAX_TITLE_LENGTH=256
+MAX_BODY_BYTES=65536
 NON_FAST_FORWARD_REASON="the remote branch has commits that this branch does not have. Rebasing or force-pushing is for the user"
 
 # Find the location of the script without outside tools (dirname). If a tool failed, the lib.sh in the working
@@ -233,11 +236,116 @@ run_push() {
     exit 1
 }
 
+# Print the number of characters of argument 1 in UTF-8 (the bytes that do not continue a character).
+character_count() {
+    _count=$(printf '%s' "$1" | tr -d '\200-\277' | wc -c) || return 1
+    sa_trim "$_count"
+}
+
+# Read the arguments of pr. Sets BASE, TITLE, BODY_FILE, and DRAFT.
+read_pr_arguments() {
+    _base_set=no
+    _title_set=no
+    _body_set=no
+    DRAFT=no
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --base)
+                [ $# -ge 2 ] && [ "$_base_set" = no ] || usage_error
+                BASE=$2
+                _base_set=yes
+                shift 2
+                ;;
+            --title)
+                [ $# -ge 2 ] && [ "$_title_set" = no ] || usage_error
+                TITLE=$2
+                _title_set=yes
+                shift 2
+                ;;
+            --body-file)
+                [ $# -ge 2 ] && [ "$_body_set" = no ] || usage_error
+                BODY_FILE=$2
+                _body_set=yes
+                shift 2
+                ;;
+            --draft)
+                [ "$DRAFT" = no ] || usage_error
+                DRAFT=yes
+                shift
+                ;;
+            *) usage_error ;;
+        esac
+    done
+    [ "$_base_set" = yes ] && [ "$_title_set" = yes ] && [ "$_body_set" = yes ] || usage_error
+}
+
+# Check the body file. gh runs outside the sandbox, so a file outside the work tree, a symlink, or a hard link could
+# publish a file that the sandbox cannot read. Sets BODY_PATH (absolute, without . and ..).
+check_body_file() {
+    _resolved=$(sa_resolve "$BODY_PATH") && [ "$_resolved" = "$BODY_PATH" ] \
+        || refuse "the path of the body file has a symlink"
+    sa_is_within "$BODY_PATH" "$TOP" && [ "$BODY_PATH" != "$TOP" ] \
+        || refuse "the body file must be inside the work tree ($TOP)"
+    [ -f "$BODY_PATH" ] && [ ! -L "$BODY_PATH" ] || refuse "the body file is not a regular file"
+    _links=$(find "$BODY_PATH" -prune -links 1 -print 2>/dev/null) && [ "$_links" = "$BODY_PATH" ] \
+        || refuse "the body file has another hard link"
+    _size=$(wc -c < "$BODY_PATH") || refuse "cannot read the size of the body file"
+    _size=$(sa_trim "$_size")
+    [ "$_size" -le "$MAX_BODY_BYTES" ] || refuse "the body file is larger than $MAX_BODY_BYTES bytes"
+}
+
+run_pr() {
+    read_pr_arguments "$@"
+    command -v git >/dev/null 2>&1 || sa_die "git was not found" 2
+    command -v gh >/dev/null 2>&1 || sa_die "gh was not found" 2
+    check_repository
+    check_remote
+    current_branch
+    case $BODY_FILE in
+        /*) BODY_PATH=$BODY_FILE ;;
+        *)
+            _cwd=$(pwd -P) && [ -n "$_cwd" ] || refuse "cannot find the current directory"
+            BODY_PATH="$_cwd/$BODY_FILE"
+            ;;
+    esac
+    BODY_PATH=$(sa_normalize "$BODY_PATH") && [ -n "$BODY_PATH" ] || refuse "cannot read the path of the body file"
+    # A value with a control character would split the command over lines, so give no command then.
+    if ! sa_has_control "$BASE$TITLE$BODY_PATH"; then
+        USER_COMMAND="cd $(sa_quote "$TOP") && gh pr create --base $(sa_quote "$BASE") --title $(sa_quote "$TITLE")"
+        USER_COMMAND="$USER_COMMAND --body-file $(sa_quote "$BODY_PATH")"
+        [ "$DRAFT" = no ] || USER_COMMAND="$USER_COMMAND --draft"
+    fi
+    is_accepted_branch_name "$BASE" || refuse "the base branch has characters that publish.sh does not accept"
+    [ "${#BASE}" -le "$MAX_BASE_LENGTH" ] || refuse "the base branch is longer than $MAX_BASE_LENGTH characters"
+    [ "$BASE" != "$BRANCH" ] || refuse "the base branch is the current branch"
+    [ -n "$TITLE" ] || refuse "the title is empty"
+    ! sa_has_control "$TITLE" || refuse "the title has a control character"
+    _length=$(character_count "$TITLE") && [ -n "$_length" ] || refuse "cannot count the characters of the title"
+    [ "$_length" -le "$MAX_TITLE_LENGTH" ] || refuse "the title is longer than $MAX_TITLE_LENGTH characters"
+    check_body_file
+    unset GH_REPO GH_HOST
+    set -- gh pr create --repo "$REPO_SLUG" --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$BODY_PATH"
+    [ "$DRAFT" = no ] || set -- "$@" --draft
+    _output=$("$@" 2>&1)
+    _status=$?
+    [ -z "$_output" ] || printf '%s\n' "$_output"
+    if [ "$_status" -eq 0 ]; then
+        sa_out result created
+        exit 0
+    fi
+    sa_out result failed
+    exit 1
+}
+
 [ $# -gt 0 ] || usage_error
 case $1 in
     push)
         shift
         run_push "$@"
+        ;;
+    pr)
+        shift
+        run_pr "$@"
         ;;
     *) usage_error ;;
 esac
