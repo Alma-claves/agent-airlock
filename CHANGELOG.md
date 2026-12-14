@@ -4,6 +4,10 @@ This file records the changes that matter to users, by version. For how to write
 
 ## Unreleased
 
+### Added
+
+- `publish.sh` of the `sandbox-allow` skill, which lets Claude push the current branch and open a PR without approval after checking the repository settings, the remote, the branch, and the body file. `git push` and `gh pr create` themselves stay denied. Run `sh install.sh` to get it
+
 ### Changed
 
 - `sh install.sh` without `--profile` now keeps the profiles in use. `--profile` adds to them, `--remove-profile` removes some, and `--remove-all-profiles` removes all. Before, profiles you did not list were removed

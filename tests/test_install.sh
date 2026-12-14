@@ -30,6 +30,9 @@ assert_eq "new: registers the mcp hook" 1 \
 if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/mcp-allow-hook.sh" ]; then pass; else fail "new: places the mcp hook"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/SKILL.md" ]; then pass; else fail "new: places the skill"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/allow.sh" ]; then pass; else fail "new: places the script"; fi
+if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/publish.sh" ]; then pass; else fail "new: places publish.sh"; fi
+# The settings run publish.sh by its path, so that the prompt hook does not read the pattern as one for sh.
+if [ -x "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/publish.sh" ]; then pass; else fail "new: publish.sh can be executed"; fi
 if [ -f "$INSTALL_HOME/.claude/rules/agent-airlock/sandbox.md" ]; then pass; else fail "new: places the rules"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "new: places the mcp-onboard skill"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/scripts/apply-list.sh" ]; then pass; else fail "new: places the script that writes the list"; fi

@@ -6,6 +6,10 @@
 
 ## 未リリース
 
+### 追加
+
+- `sandbox-allow` スキルの `publish.sh` を足した。Claude が、リポジトリの設定、リモート、ブランチ、本文のファイルを検査してから、承認なしで現在のブランチを push し PR を作れる。`git push` と `gh pr create` そのものは拒否したまま。`sh install.sh` で入る
+
 ### 変更
 
 - `--profile` なしの `sh install.sh` で、使っているプロファイルを残すようにした。`--profile` は足し、`--remove-profile` は一部を外し、`--remove-all-profiles` はすべて削除する。これまでは、並べなかったプロファイルが外れた

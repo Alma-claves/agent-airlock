@@ -66,7 +66,7 @@ With the base settings, each operation is handled as follows.
 | Network | Only GitHub hosts can be reached. Other hosts are denied without asking |
 | Reading credentials | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude.json`, and others cannot be read by commands or by the file tools |
 | `git fetch` and read operations of `gh` | Run outside the sandbox without approval, because they need credentials. `git fetch` is limited to forms with fixed arguments, such as `git fetch origin` |
-| `git push`, rewriting history, creating or merging PRs | Claude cannot run them. When you need one, run it yourself at the prompt with `!` |
+| `git push`, rewriting history, creating or merging PRs | Claude cannot run them directly. It pushes the current branch and opens a PR only through `publish.sh` of the `sandbox-allow` skill, which refuses protected branches (`main`, `master`, `develop`, and the default branch), pre-push hooks, Git LFS, and settings it cannot check. Rewriting history and merging stay with you: run them yourself at the prompt with `!` |
 | Approval prompts in auto mode | Only simple calls to scripts bundled with a skill are allowed. Everything else is denied, with a short message that tells Claude to rewrite the command according to its rules |
 | MCP tools | Only the tools you allowed can be called |
 

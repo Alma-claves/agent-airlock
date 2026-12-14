@@ -56,10 +56,11 @@ DEFAULT_REASON="set from an mcp-onboard list"
 USAGE="Usage: sh apply-list.sh LIST --server NAME [--dry-run | --apply --expect SHA256] [--reason TEXT] [--settings PATH] [--home PATH]"
 
 # Find the location of the script without outside tools (dirname). If a tool failed, allow.sh would be looked
-# for relative to the working directory. allow.sh, deny-prompt-hook.sh, detect-hook.sh, and mcp-allow-hook.sh of
-# the sandbox-allow skill and this apply-list.sh have the same code. When you change it, change all 5 places.
-# Only the way to stop on a failure differs by the role of the script (exit 2 in allow.sh and apply-list.sh, exit 0
-# in detect-hook.sh and deny-prompt-hook.sh, deny_fallback in mcp-allow-hook.sh).
+# for relative to the working directory. allow.sh, deny-prompt-hook.sh, detect-hook.sh, mcp-allow-hook.sh, and
+# publish.sh of the sandbox-allow skill and this apply-list.sh have the same code.
+# When you change it, change all 6 places.
+# Only the way to stop on a failure differs by the role of the script (exit 2 in allow.sh, apply-list.sh, and
+# publish.sh, exit 0 in detect-hook.sh and deny-prompt-hook.sh, deny_fallback in mcp-allow-hook.sh).
 # $0 has no / when a script in the working directory was run by its name alone. It also has no / when the shell
 # found it in PATH, so stop if the script is not in the working directory.
 case $0 in
