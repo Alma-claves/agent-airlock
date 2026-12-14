@@ -57,7 +57,7 @@ git push -u origin HEAD
 gh pr create --base develop --title "<種類>: <何が変わるか>" --body-file <パス>
 ```
 
-このツールの標準の設定は、Claude の `git push` と `gh pr create` を拒否する。Claude は題名と本文を準備し、利用者がコマンドを実行する。
+このツールの標準の設定は、Claude の `git push` と `gh pr create` を拒否する。Claude は、`sandbox-allow` スキルの `publish.sh push` でブランチを push し、`publish.sh pr` で PR を作る。どちらもリポジトリを検査してから実行する（[Claude 向けの規則](rules/sandbox.md)）。スクリプトが断ったときは、利用者が上のコマンドを実行する。
 
 ## 4. PR を出した後
 

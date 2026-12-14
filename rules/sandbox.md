@@ -57,9 +57,21 @@ The sandbox passes the location of the proxy to commands in `HTTP_PROXY`, `HTTPS
 
 A value that was output once remains in the record of the conversation.
 
+## Pushing a branch and opening a PR
+
+When the work is committed, push the current branch and open a PR with `publish.sh` of the `sandbox-allow` skill. It runs outside the sandbox only in the forms below, and checks the repository before it runs `git push` or `gh pr create`. Call it by its path, without `sh` in front.
+
+| Do | Do not |
+|---|---|
+| Run `cd <repository>` on its own, then `~/.claude/skills/sandbox-allow/scripts/publish.sh push` | `git push`, `git -C <path> push`, `sh` in front of the path, or adding arguments to `push` |
+| Write the PR body with the Write tool to a file inside the work tree (`.claude/pr-body.md`), run `~/.claude/skills/sandbox-allow/scripts/publish.sh pr --base <branch> --title '<title>' --body-file .claude/pr-body.md`, add `--draft` only when asked, and delete the body file after the PR is opened | `gh pr create`, or a body file under `$TMPDIR` or outside the work tree |
+| Put the title in single quotes | `$`, a backquote, or `$(...)` in the title (the command then runs inside the sandbox and fails) |
+
+When the script prints `result: refused`, do not work around it. Give the user the line in `user_command:` to run with `!`. When it is `none`, tell the user the reason. Rebasing and force-pushing stay with the user.
+
 ## Operations the session cannot run
 
-Permission rules may forbid operations that lose work and operations that publish (push, rewriting history, creating or merging a PR, starting containers, and so on). Such a denial is not a sandbox failure. It shows that the operation is for the user to do. Do not work around it by putting `-C` first, using another remote, making it a script, or using another tool. Finish the other work, and give the user one line to run.
+Permission rules may forbid operations that lose work and operations that publish (push, rewriting history, creating or merging a PR, starting containers, and so on). Such a denial is not a sandbox failure. It shows that the operation is for the user to do. Do not work around it by putting `-C` first, using another remote, making it a script, or using another tool. Finish the other work, and give the user one line to run. Pushing the current branch and opening a PR with `publish.sh` (the section above) is not a workaround.
 
 ## MCP tools
 
