@@ -16,15 +16,16 @@ assert_eq "prompt hook: returns the event name" PermissionRequest "$(printf '%s'
 assert_eq "prompt hook: denies a Bash prompt in auto mode" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
 
 message=$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.message)
-assert_eq "prompt hook: makes the denial message a short fixed message" "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !." "$message"
+assert_eq "prompt hook: makes the denial message a short fixed message" "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or ask the user to approve it through run-approved.sh." "$message"
 assert_contains "prompt hook: shows the section of the rules" "$message" "under \"Commands that are denied\""
-assert_contains "prompt hook: tells the user to run the command" "$message" "one line to run with !"
+assert_contains "prompt hook: points to run-approved.sh" "$message" "approve it through run-approved.sh"
 assert_not_contains "prompt hook: does not check without suggestions" "$message" "were judged"
 assert_contains "rules: the section that the denial message shows exists" "$(cat rules/sandbox.md)" "### Commands that are denied"
 fallback=$(sed -n "s/^FALLBACK_DENY='\(.*\)'\$/\1/p" "$PROMPT_HOOK")
 assert_eq "prompt hook: the fixed message also denies" deny "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.behavior)"
 assert_contains "prompt hook: the fixed message also shows the section of the rules" "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.message)" "under \"Commands that are denied\""
 assert_contains "prompt hook: the fixed message shows that the message could not be built" "$fallback" "could not be built"
+assert_contains "prompt hook: the fixed message also points to run-approved.sh" "$fallback" "approve it through run-approved.sh"
 
 for mode in default acceptEdits plan dontAsk bypassPermissions; do
     assert_empty "prompt hook: does nothing in $mode" "$(prompt_run "$(prompt_request "$mode")")"
@@ -706,6 +707,110 @@ PATH|{"PATH":"/usr/bin:/bin"}|deny
 another variable|{"FOO":"1"}|allow
 not an object|["BASH_ENV"]|deny
 LIST
+skill_settings "$SKILL_OK"
+
+# A simple call of run-approved.sh by its path gets no answer, so Claude Code shows the approval prompt to the user.
+# Every other form is denied, and no form is allowed.
+APPROVED_PATH='~/.claude/skills/sandbox-allow/scripts/run-approved.sh'
+APPROVED_CALL="$APPROVED_PATH --what 'Rebase the branch' --impact 'Local commits'"
+mkdir -p "$SKILL_HOME/.claude/skills/sandbox-allow/scripts" "$SKILL_HOME/.claude/skills/other/scripts"
+cp skills/sandbox-allow/scripts/run-approved.sh "$SKILL_HOME/.claude/skills/sandbox-allow/scripts/"
+cp skills/sandbox-allow/scripts/run-approved.sh "$SKILL_HOME/.claude/skills/sandbox-allow/scripts/publish.sh"
+cp skills/sandbox-allow/scripts/run-approved.sh "$SKILL_HOME/.claude/skills/other/scripts/"
+# With the settings that meet the conditions to allow, so that a denial comes from the form of the command.
+skill_settings "$(cat config/base.json)"
+while IFS='|' read -r label command; do
+    [ -n "$label" ] || continue
+    assert_empty "prompt hook: leaves the prompt of run-approved.sh to the user [$label]" "$(skill_request "$command" \
+        | HOME=$SKILL_HOME CLAUDE_PROJECT_DIR=$SKILL_HOME/work "$TEST_SHELL" "$PROMPT_HOOK")"
+done <<LIST
+command in permissions.deny|$APPROVED_CALL -- git rebase origin/main
+file with --sha256|$APPROVED_CALL --sha256 0123 -- sh /tmp/x.sh
+double quotes|$APPROVED_PATH --what "a b" --impact "c" -- git status
+characters outside ASCII|$APPROVED_PATH --what 'é' --impact 'ü' -- git status
+no arguments|$APPROVED_PATH
+LIST
+SKILL_EXTRA='{"dangerouslyDisableSandbox":false,"description":"x"}'
+assert_empty "prompt hook: leaves the prompt of run-approved.sh to the user [dangerouslyDisableSandbox is false]" \
+    "$(skill_behavior "$APPROVED_CALL -- git status")"
+for value in true null '"false"' 0; do
+    SKILL_EXTRA="{\"dangerouslyDisableSandbox\":$value}"
+    assert_eq "prompt hook: denies run-approved.sh [dangerouslyDisableSandbox is $value]" deny \
+        "$(skill_behavior "$APPROVED_CALL -- git status")"
+done
+SKILL_EXTRA='{}'
+while IFS='|' read -r label command; do
+    [ -n "$label" ] || continue
+    assert_eq "prompt hook: denies run-approved.sh [$label]" deny "$(skill_behavior "$command")"
+done <<LIST
+;|$APPROVED_CALL -- git status; rm x
+; in quotes|$APPROVED_PATH --what 'a; b' --impact c -- git status
+&&|$APPROVED_CALL -- git status && rm x
+background|$APPROVED_CALL -- git status &
+redirect|$APPROVED_CALL -- git status > x
+redirect of the input|$APPROVED_CALL -- cat < x
+command substitution|$APPROVED_CALL -- echo \$(id)
+backticks|$APPROVED_CALL -- echo \`id\`
+variable|$APPROVED_CALL -- echo \$HOME
+variable in quotes|$APPROVED_CALL -- echo '\$HOME'
+*|$APPROVED_CALL -- ls *
+* in quotes|$APPROVED_CALL -- echo '*.example.com'
+?|$APPROVED_CALL -- ls a?
+[|$APPROVED_CALL -- ls [a]
+{|$APPROVED_CALL -- echo {a,b}
+backslash|$APPROVED_CALL -- echo a\\b
+sh in front|sh $APPROVED_CALL -- git rebase x
+bash in front|bash $APPROVED_CALL -- git rebase x
+python3 in front|python3 $APPROVED_CALL -- git rebase x
+sh and the absolute path|sh $SKILL_HOME/.claude/skills/sandbox-allow/scripts/run-approved.sh --what a --impact b -- git rebase x
+sh and a path that differs only in case|sh ~/.claude/skills/sandbox-allow/scripts/RUN-approved.sh --what a --impact b -- git rebase x
+absolute path|$SKILL_HOME/.claude/skills/sandbox-allow/scripts/run-approved.sh --what a --impact b -- git status
+quoted path|'$APPROVED_PATH' --what a --impact b -- git status
+path with ..|~/.claude/skills/sandbox-allow/scripts/../scripts/run-approved.sh --what a --impact b -- git status
+path with //|~/.claude/skills/sandbox-allow/scripts//run-approved.sh --what a --impact b -- git status
+another skill|~/.claude/skills/other/scripts/run-approved.sh --what a --impact b -- git status
+another script|~/.claude/skills/sandbox-allow/scripts/publish.sh --what a --impact b -- git status
+longer name|${APPROVED_PATH}x --what a --impact b -- git status
+upper case|~/.claude/skills/sandbox-allow/scripts/Run-Approved.sh --what a --impact b -- git status
+relative path|./run-approved.sh --what a --impact b -- git status
+name only|run-approved.sh --what a --impact b -- git status
+variable assignment in front|X=1 $APPROVED_CALL -- git status
+env in front|env $APPROVED_CALL -- git status
+path as an argument|echo $APPROVED_PATH
+LIST
+# A | cannot be in the table above.
+assert_eq "prompt hook: denies run-approved.sh [pipe]" deny "$(skill_behavior "$APPROVED_CALL -- git status | sh")"
+assert_eq "prompt hook: denies run-approved.sh [leading space]" deny "$(skill_behavior " $APPROVED_CALL -- git status")"
+for code in 012 015 011 001 033 177; do
+    # The x keeps a trailing newline from being dropped by command substitution.
+    character=$(printf "\\${code}x")
+    assert_eq "prompt hook: denies run-approved.sh [control character $code]" deny \
+        "$(skill_behavior "$APPROVED_CALL -- echo a${character%x}b")"
+done
+assert_eq "prompt hook: denies run-approved.sh [tab after the path]" deny \
+    "$(skill_behavior "$APPROVED_PATH$(printf '\t')--what a --impact b -- git status")"
+assert_eq "prompt hook: denies run-approved.sh [NUL]" deny \
+    "$(jq -cn --arg command "$APPROVED_CALL -- git status" '{tool_name: "Bash", permission_mode: "auto", tool_input: {command: ($command + "\u0000")}}' \
+        | HOME=$SKILL_HOME "$TEST_SHELL" "$PROMPT_HOOK" | jq -r .hookSpecificOutput.decision.behavior)"
+assert_eq "prompt hook: denies run-approved.sh [the command is not a string]" deny \
+    "$(jq -cn --arg command "$APPROVED_CALL" '{tool_name: "Bash", permission_mode: "auto", tool_input: {command: [$command]}}' \
+        | HOME=$SKILL_HOME "$TEST_SHELL" "$PROMPT_HOOK" | jq -r .hookSpecificOutput.decision.behavior)"
+# Other scripts of the same skill are judged as before.
+assert_eq "prompt hook: still allows another script of the same skill with sh in front" allow \
+    "$(skill_behavior "sh ~/.claude/skills/sandbox-allow/scripts/publish.sh push")"
+# When the check of the form fails (call 2 of jq), the hook denies. Call 1 finds out that it is a prompt to deny.
+mkdir -p "$SKILL_HOME/fake-jq"
+fault_tool "$SKILL_HOME/fake-jq" jq
+approved_hook() {
+    printf '%s' "$APPROVED_REQUEST" | HOME=$SKILL_HOME CLAUDE_PROJECT_DIR=$SKILL_HOME/work PATH="$SKILL_HOME/fake-jq:$PATH" \
+        "$TEST_SHELL" "$PROMPT_HOOK"
+}
+APPROVED_REQUEST=$(skill_request "$APPROVED_CALL -- git status")
+assert_empty "prompt hook: leaves the prompt of run-approved.sh to the user [jq that counts its calls]" "$(fault_none approved_hook)"
+for to in 2 "$FAULT_NEVER"; do
+    assert_eq "prompt hook: denies run-approved.sh when the check of the form fails [calls 2 to $to]" deny \
+        "$(fault_once 2 "$to" approved_hook | jq -r .hookSpecificOutput.decision.behavior)"
+done
 skill_settings "$SKILL_OK"
 
 output=$(jq -cn --arg command "sh $SKILL_SCRIPT" '{tool_name: "Bash", permission_mode: "default", cwd: "/w", tool_input: {command: $command}}' \

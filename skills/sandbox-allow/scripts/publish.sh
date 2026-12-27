@@ -24,7 +24,7 @@
 # The output is key: value lines, after the output of git or gh.
 #   result: pushed, created, refused, or failed
 #   reason: why it refused
-#   user_command: the line for the user to run with ! when it refused, or none when it refused before the checks up
+#   user_command: the line to run through run-approved.sh with the approval of the user when it refused, or none when it refused before the checks up
 #                 to the branch had passed
 # Exit codes: 0 pushed or created, 1 refused or failed, 2 wrong usage or a missing tool
 set -u

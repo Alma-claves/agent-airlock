@@ -1,10 +1,12 @@
 #!/bin/sh
 # A PermissionRequest hook. Just before Bash shows an approval prompt in auto mode, it returns allow or deny in place
-# of the prompt.
+# of the prompt. The only prompt it leaves alone is the one for run-approved.sh.
 #
-# An operation either runs without approval or cannot run. The hook does not receive the reason for the prompt, so it
-# allows only a simple command of the form sh|bash|python3 ~/.claude/skills/<name>/scripts/<file> [args...] that runs
-# inside the sandbox, and denies everything else. In other modes the prompt is the normal way to confirm, so the hook
+# Apart from run-approved.sh, an operation either runs without approval or cannot run. The hook does not receive the
+# reason for the prompt, so it allows only a simple command of the form
+# sh|bash|python3 ~/.claude/skills/<name>/scripts/<file> [args...] that runs inside the sandbox, and denies everything
+# else. For a simple call of run-approved.sh by its path, it returns nothing, and the user decides in the prompt. It
+# never allows run-approved.sh, in any form. In other modes the prompt is the normal way to confirm, so the hook
 # returns nothing.
 #
 # The table in 4.5 of docs/architecture.md in the repository is the source of truth for the conditions to allow and
@@ -53,15 +55,29 @@ fi
 # (no check runs either). It takes the same arguments as skipped_note in SA_JQ_MESSAGE_DEFS of lib.sh (tests/test_lib.sh
 # compares them).
 [ -n "${SA_JQ_MESSAGE_DEFS:-}" ] || SA_JQ_MESSAGE_DEFS='def skipped_note($total; $done; $max; $noun): "";'
+# Definitions for the form of a command, shared by APPROVED_COMMAND_FILTER and SKILL_COMMAND_FILTER.
+COMMAND_FORM_DEFS='
+  # Running outside the sandbox is accepted only when the setting is explicitly false or not given.
+  def stays_in_sandbox: (has("dangerouslyDisableSandbox") | not) or .dangerouslyDisableSandbox == false;
+  # Characters that the shell gives a meaning to are not accepted, even inside quotes.
+  def has_shell_syntax: test("[;&|<>`$()\\\\*?\\[\\]{}\\n\\r]");'
+# Print approved if the command is a simple call of run-approved.sh, written with the same path as in
+# sandbox.excludedCommands and permissions.ask of the base settings. For other input, print other.
+APPROVED_COMMAND_FILTER='
+  if (.tool_input | type == "object" and stays_in_sandbox)
+     and (.tool_input.command
+          | type == "string"
+            and (has_shell_syntax or test("[[:cntrl:]]") | not)
+            and split(" ")[0] == "~/.claude/skills/sandbox-allow/scripts/run-approved.sh")
+  then "approved" else "other" end'
 # If the command has a form that may be allowed, print the interpreter name and the script path (with ~ expanded). For
 # other input, print nothing.
 SKILL_COMMAND_FILTER='
   select(.tool_input | type == "object")
-  # Running outside the sandbox is accepted only when the setting is explicitly false or not given.
-  | select((.tool_input | has("dangerouslyDisableSandbox") | not) or .tool_input.dangerouslyDisableSandbox == false)
+  | select(.tool_input | stays_in_sandbox)
   | .tool_input.command as $command
   | select(($command | type) == "string")
-  | select($command | test("[;&|<>`$()\\\\*?\\[\\]{}\\n\\r]") | not)
+  | select($command | has_shell_syntax | not)
   # Control characters other than tab (such as NUL) are not accepted. They can be dropped when the output of jq -r is
   # read by command substitution, so the value cannot be reproduced exactly.
   | select($command | gsub("\t"; "") | test("[[:cntrl:]]") | not)
@@ -235,7 +251,7 @@ SKILL_SETTINGS_FILTER='
   | "ok", $directories[]'
 
 # The deny returned when the guidance message cannot be built. It is a fixed message, so it can be printed without jq.
-FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied instead of showing an approval prompt (the full message could not be built). Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !."}}}'
+FALLBACK_DENY='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied instead of showing an approval prompt (the full message could not be built). Rewrite the command as described in the rules under \"Commands that are denied\", or ask the user to approve it through run-approved.sh."}}}'
 
 # For input to deny, print the array of suggested directories (an empty array when there are none). For other input,
 # print nothing.
@@ -250,7 +266,7 @@ SELECT_FILTER='
 
 MESSAGE_FILTER='
   def denial:
-    "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !.";
+    "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or ask the user to approve it through run-approved.sh.";
   def check_line:
     "- dir \(.value): \(.result // "could not be judged") (\(.reason // "the output of allow.sh check could not be read"))";
   {
@@ -456,7 +472,7 @@ skill_script_allowed() (
         config_dir=$(sa_normalize "$CLAUDE_CONFIG_DIR") && [ "$config_dir" = "$home/.claude" ] || exit 1
     fi
     has_no_risky_env || exit 1
-    parsed=$(printf '%s' "$1" | jq -r --arg home "$home" "$SKILL_COMMAND_FILTER" 2>/dev/null) || exit 1
+    parsed=$(printf '%s' "$1" | jq -r --arg home "$home" "$COMMAND_FORM_DEFS $SKILL_COMMAND_FILTER" 2>/dev/null) || exit 1
     case $parsed in
         *"$SA_NL"*) ;;
         *) exit 1 ;;
@@ -481,6 +497,11 @@ skill_script_allowed() (
     sa_is_printable_ascii "$script" && sa_is_printable_ascii "$real" || exit 1
     script_lower=$(sa_lower "$script") && [ -n "$script_lower" ] || exit 1
     real_lower=$(sa_lower "$real") && [ -n "$real_lower" ] || exit 1
+    # run-approved.sh runs only after the user has approved the call. With an interpreter in front, it would run any
+    # command without the approval prompt, so do not allow it.
+    case $real_lower in
+        */sandbox-allow/scripts/run-approved.sh) exit 1 ;;
+    esac
     # The interpreter is also found in PATH, so, as with the script, confirm that it is not in a place that can be
     # edited.
     interpreter=$(interpreter_targets) && [ -n "$interpreter" ] || exit 1
@@ -517,7 +538,10 @@ skill_script_allowed() (
 input=$(cat) || exit 0
 selected=$(printf '%s' "$input" | jq -c "$SELECT_FILTER" 2>/dev/null) || exit 0
 [ -n "$selected" ] || exit 0
-if skill_script_allowed "$input"; then
+# Leave the approval prompt of run-approved.sh to the user. If the check of the form fails, neither do that nor allow.
+form=$(printf '%s' "$input" | jq -r "$COMMAND_FORM_DEFS $APPROVED_COMMAND_FILTER" 2>/dev/null) || form=failed
+[ "$form" != approved ] || exit 0
+if [ "$form" = other ] && skill_script_allowed "$input"; then
     printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
     exit 0
 fi
