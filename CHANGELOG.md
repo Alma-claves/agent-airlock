@@ -10,7 +10,7 @@ This file records the changes that matter to users, by version. For how to write
 
 ### Changed
 
-- In auto mode, the approval prompt for `run-approved.sh` is now shown to you. All other approval prompts are still allowed or denied by the hook
+- In auto mode, the approval prompt for `run-approved.sh` is now shown to you. All other Bash approval prompts are still allowed or denied by the hook
 - Claude now calls the commands it used to ask you to run with `!` through `run-approved.sh`, except those that need interactive input or belong in your own terminal, such as `allow.sh add`. You can still run them yourself with `!`
 - The base settings now have one rule in `permissions.ask`, for `run-approved.sh`. `install.sh` still warns about any other rule there
 

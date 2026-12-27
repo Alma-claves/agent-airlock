@@ -48,6 +48,7 @@ chmod +x "$APPROVED_WORK/bin/mark" "$APPROVED_WORK/work/mark.sh"
 { cat "$APPROVED_WORK/work/mark.sh"; echo '# another file'; } > "$APPROVED_WORK/work/with space.sh"
 chmod +x "$APPROVED_WORK/work/with space.sh"
 APPROVED_SHA=$(approved_sha "$APPROVED_WORK/work/mark.sh")
+APPROVED_UPPER_SHA=$(printf '%s' "$APPROVED_SHA" | tr 'a-f' 'A-F')
 APPROVED_OTHER_SHA=0000000000000000000000000000000000000000000000000000000000000000
 
 # --- Wrong usage ---
@@ -107,8 +108,12 @@ case $status in 126 | 127) pass ;; *) fail "path not found: no file to compare, 
 # The variables of the script do not reach the command.
 approved_call -- env
 assert_not_contains "does not pass its own values to the command" "$(cat "$APPROVED_WORK/stdout")" "Test command"
-names=$(sed -n 's/^ *\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$APPROVED_SCRIPT" | sort -u)
+# Assignments anywhere in a line, and the variables of for.
+names=$(grep -v '^ *#' "$APPROVED_SCRIPT" | grep -oE '(^|[ ;&|(])[A-Za-z_][A-Za-z0-9_]*=|^ *for [A-Za-z_][A-Za-z0-9_]*' \
+    | sed -e 's/=$//' -e 's/^.*[ ;&|(]//' | sort -u)
 assert_contains "finds the variables of the script" "$names" "_what"
+assert_contains "finds a variable assigned in the middle of a line" "$names" "_file"
+assert_contains "finds the variable of for" "$names" "_argument"
 assert_empty "every variable of the script starts with _" "$(printf '%s\n' "$names" | grep -v '^_')"
 # A name that the script uses inside is not run in place of a command.
 for name in usage_error refuse is_interpreter file_to_compare file_sha256; do
@@ -144,7 +149,12 @@ ln -s mark.sh "$APPROVED_WORK/work/link.sh"
 approved_compare "symlink" mark.sh ./link.sh
 
 # Every name of an interpreter. The fake ones run the file with sh.
-for name in sh bash zsh dash ksh fish python python3 python3.12 node bun deno ruby perl osascript; do
+APPROVED_INTERPRETERS='sh bash zsh dash ksh fish python python3 python3.12 node bun deno ruby perl osascript'
+for doc in docs/architecture.md docs/ja/architecture.md; do
+    listed=$(grep -F '`osascript`' "$doc" | grep -oE '`[^`]+`' | tr -d '`' | tr '\n' ' ')
+    assert_eq "$doc: lists the names of interpreters" "$APPROVED_INTERPRETERS" "${listed% }"
+done
+for name in $APPROVED_INTERPRETERS; do
     printf '#!/bin/sh\nexec /bin/sh "$@"\n' > "$APPROVED_WORK/bin/$name"
     chmod +x "$APPROVED_WORK/bin/$name"
     approved_call -- "$name" mark.sh
@@ -156,7 +166,7 @@ for name in sh bash zsh dash ksh fish python python3 python3.12 node bun deno ru
     rm -f "$APPROVED_WORK/bin/$name"
 done
 # Other names are not interpreters. A file in their arguments is not compared (a limit in docs/architecture.md).
-for name in perl5.34 python3.12-config python3. shfmt env; do
+for name in perl5.34 python3.12-config python3. shfmt env SH Python3; do
     printf '#!/bin/sh\nshift $(($# - 1))\nexec /bin/sh "$1"\n' > "$APPROVED_WORK/bin/$name"
     chmod +x "$APPROVED_WORK/bin/$name"
     approved_call -- "$name" mark.sh
@@ -176,6 +186,10 @@ approved_assert_not_run "--sha256 without a file to compare [sh -c]" "$?" 1 "no 
 approved_call --sha256 '' -- mark
 approved_assert_not_run "empty --sha256 without a file to compare" "$?" 1 "no file to compare"
 
+# The value is compared as it is, so upper case does not match.
+approved_call --sha256 "$APPROVED_UPPER_SHA" -- ./mark.sh
+approved_assert_not_run "value in upper case" "$?" 1 "does not match"
+
 # The file changed after the value was taken.
 APPROVED_BEFORE=$(approved_sha "$APPROVED_WORK/work/with space.sh")
 printf '# changed\n' >> "$APPROVED_WORK/work/with space.sh"
@@ -188,6 +202,8 @@ if [ "$(id -u)" != 0 ]; then
     approved_call --sha256 "$APPROVED_SHA" -- "./with space.sh"
     approved_assert_not_run "unreadable file" "$?" 1 "could not be calculated"
     chmod 700 "$APPROVED_WORK/work/with space.sh"
+else
+    echo "skipped as root: unreadable file"
 fi
 
 # The SHA-256 cannot be calculated. The fake tools come first in PATH and hide the real ones.
@@ -210,6 +226,8 @@ prints nothing|exit 0
 prints the right value and fails|echo '$APPROVED_SHA  -'; exit 1
 prints something else|echo 'error: x'
 prints a short value|echo 'abc123  -'
+prints a value with 65 characters|echo '${APPROVED_SHA}0  -'
+prints upper case|echo '$APPROVED_UPPER_SHA  -'
 LIST
 # With only one of the two tools, that one is used.
 approved_fake_tools "exit 1"

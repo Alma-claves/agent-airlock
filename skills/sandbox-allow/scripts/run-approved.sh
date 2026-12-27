@@ -44,7 +44,8 @@ is_blank() {
 }
 
 # Return true if argument 1 is the name of an interpreter, which reads the program from a file in its arguments. Only
-# python3 is also accepted with a version (python3.12).
+# python3 is also accepted with a version (python3.12). is_interpreter of allow.sh has another purpose and another list:
+# it finds the commands that can run anything, including env and sudo. Do not make the two the same.
 is_interpreter() {
     case $1 in
         sh | bash | zsh | dash | ksh | fish | python | python3 | node | bun | deno | ruby | perl | osascript) return 0 ;;

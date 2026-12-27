@@ -24,8 +24,8 @@
 # The output is key: value lines, after the output of git or gh.
 #   result: pushed, created, refused, or failed
 #   reason: why it refused
-#   user_command: the line to run through run-approved.sh with the approval of the user when it refused, or none when it refused before the checks up
-#                 to the branch had passed
+#   user_command: the line to run through run-approved.sh with the approval of the user when it refused, or none when
+#                 it refused before the checks up to the branch had passed
 # Exit codes: 0 pushed or created, 1 refused or failed, 2 wrong usage or a missing tool
 set -u
 LC_ALL=C
@@ -188,10 +188,10 @@ current_branch() {
 # tree can be rewritten from inside the sandbox, and Git LFS sends its files from the pre-push hook.
 check_hooks() {
     if safe_git config --get core.hooksPath >/dev/null 2>&1; then
-        refuse "core.hooksPath is set. Hooks do not run from publish.sh, so the user pushes this repository"
+        refuse "core.hooksPath is set. Hooks do not run from publish.sh, so pushing this repository needs the approval of the user"
     fi
     [ ! -e "$COMMON_DIR/hooks/pre-push" ] && [ ! -L "$COMMON_DIR/hooks/pre-push" ] \
-        || refuse "the repository has a pre-push hook. Hooks do not run from publish.sh, so the user pushes this repository"
+        || refuse "the repository has a pre-push hook. Hooks do not run from publish.sh, so pushing this repository needs the approval of the user"
     _attributes=$(cd "$TOP" && safe_git ls-files -- .gitattributes '*/.gitattributes') \
         || refuse "cannot list the .gitattributes files"
     _lfs=$(printf '%s\n' "$_attributes" | while IFS= read -r _file; do
@@ -201,7 +201,7 @@ check_hooks() {
             break
         fi
     done)
-    [ -z "$_lfs" ] || refuse "the repository uses Git LFS ($_lfs). Hooks do not run from publish.sh, so the user pushes this repository"
+    [ -z "$_lfs" ] || refuse "the repository uses Git LFS ($_lfs). Hooks do not run from publish.sh, so pushing this repository needs the approval of the user"
 }
 
 run_push() {

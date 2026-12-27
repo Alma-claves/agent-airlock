@@ -64,7 +64,7 @@
 | 13 | 導入 | `lib/ownership.jq` | 導入しない | 12 が使う、台帳の計算。項目の列挙、不要な値の除去、次の台帳の作成、取り込み |
 | 14 | 導入 | `config/legacy.json` | 導入しない | 以前の版が加えて、今は外した値。取り込み（`--adopt`）のときだけ使う |
 | 15 | 文書 | `README.md`、`CHANGELOG.md`、`docs/*.md` と、その日本語版（`README.ja.md`、`docs/ja/*.md`）、スキルとルールの日本語版（`docs/ja/skills/*.md`、`docs/ja/rules/*.md`） | 導入しない | 導入の手順、設定の値と理由、許可の手順、本書。英語版を正とする |
-| 16 | テスト | `tests/run.sh`、`tests/fault_lib.sh`、`tests/test_*.sh` | 導入しない | 設定、判定、導入、解除、フック、文書を、一時的なディレクトリで検査する。`run.sh` は、テストのファイルを別々のサブシェルで同時に実行し、途中で終わったファイルを失敗として数える。`fault_lib.sh` は、判定の途中の失敗を起こす偽のツールと、`lib.sh` の関数を包んだ写しを作る |
+| 16 | テスト | `tests/run.sh`、`tests/fault_lib.sh`、`tests/prompt_lib.sh`、`tests/test_*.sh` | 導入しない | 設定、判定、導入、解除、フック、文書を、一時的なディレクトリで検査する。`run.sh` は、テストのファイルを別々のサブシェルで同時に実行し、途中で終わったファイルを失敗として数える。`fault_lib.sh` は、判定の途中の失敗を起こす偽のツールと、`lib.sh` の関数を包んだ写しを作る |
 
 ### 3.2 導入先での配置
 
@@ -96,7 +96,7 @@
 | 19 | `test_install.sh` | `install.sh` の組み立て、食い違いの検出、配置と解除。自分の `permissions.ask` の規則を足し、入れ直し、除くことと、ほかの規則だけを警告すること。2 つのスキル（`sandbox-allow`、`mcp-onboard`）とルールを置き、目印のないものを置き換えず、解除で除くこと |
 | 20 | `test_ownership.sh` | 台帳による更新と解除。利用者の値を残すこと、導入と解除の往復で元の設定に戻ること、台帳が壊れているときと台帳のない以前の導入では書き込まないこと |
 | 21 | `test_hook.sh` | `detect-hook.sh` の出力。出力から取り出した値の判定、作業ディレクトリの中のパスと空白を含むパスを判定しないこと、判定の件数の上限。`SKILL.md` の内容と、本文の `check` のコマンドが 43 の許可する形であること |
-| 22 | `test_prompt_hook.sh` | `deny-prompt-hook.sh` の出力、提案されたディレクトリの判定、設定へのフックの登録。パスで書いた `run-approved.sh` の単純な呼び出しには何も返さず、ほかの形をすべて拒否すること。スキルのスクリプトの許可の条件と、条件を外れる形（複合コマンド、展開、オプション、シンボリックリンク、ハードリンク、`..`、サンドボックスの無効、`excludedCommands`、書き込める場所、`allowWrite` と `Edit(...)` などの許可）をすべて拒否すること。判定に使うツールや処理が途中で失敗したときに許可しないこと（`test_faults.sh`） |
+| 22 | `test_prompt_hook.sh`、`test_prompt_approved.sh` | `deny-prompt-hook.sh` の出力、提案されたディレクトリの判定、設定へのフックの登録。パスで書いた `run-approved.sh` の単純な呼び出しには何も返さず、ほかの形をすべて拒否すること。スキルのスクリプトの許可の条件と、条件を外れる形（複合コマンド、展開、オプション、シンボリックリンク、ハードリンク、`..`、サンドボックスの無効、`excludedCommands`、書き込める場所、`allowWrite` と `Edit(...)` などの許可）をすべて拒否すること。判定に使うツールや処理が途中で失敗したときに許可しないこと（`test_faults.sh`） |
 | 23 | `test_mcp_hook.sh` | `mcp-allow-hook.sh` の出力と、設定へのフックの登録。ユーザー設定の allow の完全な名前と `mcp__<サーバー>__*` を通すこと、一覧にない名前、ほかの形の規則（`mcp__*`、途中のワイルドカード、括弧つき）、プロジェクトの設定と `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` の allow では通さないこと。管理設定（`managed-settings.json`、`managed-settings.d` の中のファイル）の allow で通し、読めない・壊れた管理設定で拒否すること（管理設定の場所を一時ディレクトリに置き換えた写しで確かめる）。`allow.sh` が `confirm` にした `mcpallow` の値で通すこと。`CLAUDE_CONFIG_DIR` が `~/.claude` でなければ拒否すること。設定を読めない、JSON でない、入力が不正、`lib.sh` や `jq` がないときに拒否すること |
 | 24 | `test_docs.sh`、`test_translations.sh`、`test_language.sh` | [サンドボックスのルール](sandbox-rules.md)の件数が `config/` と一致すること、文書の相対リンクの先があること、本書の表の番号が出てくる順に並ぶこと。英語版と日本語版の見出し、表、コマンド、コードの語が一致すること（`test_translations.sh`）、スクリプト、テスト、ワークフロー（一覧にしたテストのデータを除く）と、英語の文書、スキル、ルールに日本語が残っていないこと（`test_language.sh`） |
 | 25 | `test_onboard.sh` | `apply-list.sh` の振る舞い。既定（と `--dry-run`）では書き込まないこと、`--apply` で `mcpallow` を allow に、`mcpdeny` を deny に `allow.sh add` で書き込むこと（記録とバックアップを含む）、形の正しくない行、`mcpserver`・ほかの種類・`mcp__<サーバー>__*` の行が 1 つでもあれば、どの行も書き込まないこと、`allow.sh` が `refuse` にした行を飛ばして一覧で示すこと、`allow.sh` が失敗したら残りの行で `allow.sh` を呼ばないこと。`--expect` がないか、確かめたあとに一覧が変わったときに何も書き込まないこと、`--server` が必須で、ほかのサーバーの行を受け付けないこと、`SA_SHELL` を `/bin/sh` か `/bin/dash` に限ること（どちらでも `--apply` が通ること）、末尾に改行のない最後の行を読むこと、字下げした `#` の行と、ASCII 以外の文字か制御文字を含む説明の行と空の行を受け付けないこと、検査値が SHA-256 で、`shasum` も `sha256sum` もないときに書き込まないこと、既定の実行が書き込みに使う行をすべて示してから検査値を示すこと。`SKILL.md` に 5 つの段階と信頼のレビューの観点の表があり、スクリプトの呼び方が 43 の許可する形であること。`SKILL.md` の基本の流れ（使うときに許可か拒否を設定する）の節と要点（段階 2 の終わりの 1 行、どちらにするかを Claude が決めないこと、分からないものは `mcpdeny`）、まとめて設定する手順が選ばれたときだけ進むこと、節の順、見立てを説明の行にだけ書いて行を変えないこと。場所を求める処理の 6 つの写しの注記が 6 か所であること。9 と 10 の配置と解除は `test_install.sh`（19）で確かめる |
@@ -137,7 +137,7 @@
 | 38 | 通信 | OS のサンドボックスがプロキシ以外への接続を禁止し、プロキシが接続先のホスト名を許可の一覧と照合する。一覧にない接続先は確認なしで拒否し、auto mode で Claude がコマンドごとに接続先を付けることも認めない | `sandbox.network.*`（`strictAllowlist` を含む） |
 
 `sandbox.failIfUnavailable` を `true` にしているため、サンドボックスを起動できない環境では Claude Code が起動しない。
-`sandbox.allowUnsandboxedCommands` を `false` にしているため、サンドボックスで失敗したコマンドを制限のない状態で再実行することもない。
+`sandbox.allowUnsandboxedCommands` を `false` にしているため、サンドボックスで失敗したコマンドは、利用者が `run-approved.sh` で承認しない限り（11 章）、制限のない状態で再実行されない。
 
 `~/.claude/settings.json`、スキル、フックなどの Claude Code の設定には、サンドボックスの中から書き込めない。
 これは Claude Code が設けている保護である。
@@ -344,7 +344,7 @@
 
 | # | 分類 | 構成要素 | 導入先 | 役割 |
 |---|---|---|---|---|
-| 98 | スキル | `skills/sandbox-allow/scripts/publish.sh` | 3 と同じ | `push` は、現在のブランチを同じ名前で `origin` に push する。`pr` は、現在のブランチから `gh pr create` で PR を作る。どちらも、先に 10.2 の検査を行う。検査に通らないときは、`result: refused`、理由、利用者の承認を得て `run-approved.sh` で呼ぶ 1 行（`user_command:`）を出す。標準の設定は、前に `sh` を付けず、パス（`~/.claude/skills/sandbox-allow/scripts/publish.sh push`）で実行する。`sh` で始まる `sandbox.excludedCommands` のパターンを、43 はすべてのスキルのスクリプトに一致しうるものとみなし、それらをすべて拒否するためである |
+| 98 | スキル | `skills/sandbox-allow/scripts/publish.sh` | 3 と同じ | `push` は、現在のブランチを同じ名前で `origin` に push する。`pr` は、現在のブランチから `gh pr create` で PR を作る。どちらも、先に 10.2 の検査を行う。検査に通らないときは、`result: refused`、理由、利用者の承認を得て `run-approved.sh` で呼ぶ 1 行（`user_command:`）を出す。理由が本文のファイルについてのときは、Claude は代わりにファイルを直し、フックについてのときは、先にフックを解説する（`rules/sandbox.md`）。標準の設定は、前に `sh` を付けず、パス（`~/.claude/skills/sandbox-allow/scripts/publish.sh push`）で実行する。`sh` で始まる `sandbox.excludedCommands` のパターンを、43 はすべてのスキルのスクリプトに一致しうるものとみなし、それらをすべて拒否するためである |
 | 99 | テスト | `tests/test_publish.sh` | 導入しない | 引数を記録する偽の `git` と `gh` で、98 が実行するコマンドの形と、10.2 の検査に通らないときに何も実行しないことを確かめる |
 
 ### 10.2 検査
@@ -355,7 +355,7 @@
 | 101 | リポジトリの設定のファイル（`config` と、あれば `config.worktree`）に、次のキーしかない: `core.repositoryformatversion`、`core.filemode`、`core.bare`、`core.logallrefupdates`、`core.ignorecase`、`core.precomposeunicode`、`core.symlinks`、`extensions.worktreeconfig`、`user.name`、`user.email`、`remote.<name>.url`、`remote.<name>.fetch`、`remote.<name>.gh-resolved`、`remote.<name>.prune`、`remote.<name>.tagopt`、`branch.<name>.remote`、`branch.<name>.merge`、`branch.<name>.rebase`、`branch.<name>.description`、`branch.<name>.vscode-merge-base`、`branch.<name>.github-pr-owner-number`、`submodule.<name>.url`、`submodule.<name>.active`、`pull.rebase`、`pull.ff`、`fetch.prune`。`core.bare` が `false` である | `push`、`pr` | `core.sshCommand`、`core.fsmonitor`、`credential.helper`、`include.path`、`url.<base>.insteadOf`、`remote.<name>.pushurl` などのキーは、コマンドを動かすか送り先を変える。一覧にないキーは断るため、Git があとで足すキーも断る |
 | 102 | `origin` の URL と push の URL が、`https://github.com/<owner>/<repo>`、`git@github.com:<owner>/<repo>`、`ssh://git@github.com/<owner>/<repo>` のどれか（`.git` はあってもなくてもよい） | `push`、`pr` | ローカルのパスや `ext::` の URL は、サンドボックスの外で書き込むかコマンドを動かす。標準の設定が接続を許すのは github.com だけである |
 | 103 | HEAD がブランチで、その名前が `^[A-Za-z0-9][A-Za-z0-9._/-]*$` に合う。`push` では、`main`、`master`、`develop`、`refs/remotes/origin/HEAD` が指すブランチでない | `push`、`pr` | `+` や `-` で始まる名前は、force の refspec やオプションとして読まれうる。保護されたブランチへの push は利用者が行う。`pr` はこれらの名前を断らない。`develop` から `main` への PR を作れるようにするためである |
-| 104 | `core.hooksPath` が設定されておらず、`hooks/pre-push` がなく、追跡されている `.gitattributes` のどれにも `filter=lfs` がない | `push` | 作業ツリーの中のフックはサンドボックスの中から書き換えられるため、フックをサンドボックスの外で動かさない。pre-push フックや Git LFS が必要なリポジトリは、利用者が push する |
+| 104 | `core.hooksPath` が設定されておらず、`hooks/pre-push` がなく、追跡されている `.gitattributes` のどれにも `filter=lfs` がない | `push` | 作業ツリーの中のフックはサンドボックスの中から書き換えられるため、フックをサンドボックスの外で動かさない。pre-push フックや Git LFS が必要なリポジトリは、利用者の承認を得て `run-approved.sh` で push するか、利用者が push する |
 | 105 | リポジトリ、設定、転送を変える `GIT_*` の環境変数を外し、`core.hooksPath=/dev/null`、`core.fsmonitor=false`、`protocol.file.allow=never`、`protocol.ext.allow=never`、`safe.bareRepository=explicit` を付けて、`git push --no-verify --set-upstream origin refs/heads/<branch>:refs/heads/<branch>` を実行する | `push` | フックも転送もコマンドを動かさず、refspec に `+` がないため force にならない。fast-forward でない push をリモートが断ったときの rebase と force の push は、利用者が行う |
 | 106 | `--base`、`--title`、`--body-file` がそれぞれ 1 回ずつあり、ほかには `--draft` しかない。base は 103 の形に合い、255 文字以下で、現在のブランチと違う。題名は 1〜256 文字で、制御文字を含まない。本文のファイルは、作業ツリーの最上位の下にある通常のファイルで、パスにシンボリックリンクを含まず、リンクの数が 1 で、65536 バイト以下である。相対パスは、シンボリックリンクを解いた今のディレクトリを基準にする | `pr` | `gh` はサンドボックスの外で動くため、作業ツリーの外のファイル、シンボリックリンク、ハードリンクを本文にすると、サンドボックスが読めないファイルを公開しうる |
 | 107 | `GH_REPO` と `GH_HOST` を外し、`gh pr create --repo <owner>/<repo> --base <base> --head <branch> --title <title> --body-file <path>`（指定があれば `--draft` も）を実行する。`<owner>/<repo>` は 102 の URL から取る | `pr` | PR の送り先を `origin` のリポジトリにする |

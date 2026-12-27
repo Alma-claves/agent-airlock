@@ -60,7 +60,7 @@ When adding `exclude`, give the operations that write or publish, which must not
 
 ## Step 3: Choose the scope
 
-Before handing anything to the user, find out what work you can continue yourself inside the sandbox. Ask the user only to write allowances and to approve commands you have verified cannot run inside the sandbox.
+Before handing anything to the user, find out what work you can continue yourself inside the sandbox. Ask the user only to write allowances and to approve commands you have verified cannot run inside the sandbox or that `permissions.deny` blocks.
 
 Choose from the narrowest scope.
 
@@ -109,7 +109,7 @@ In the next turn, take the user's reply and find out whether they added it, allo
 - Allowed only this time: as in "This command only" in Step 3, call the command through `run-approved.sh`
 - Not allowed: continue the work without the allowance
 
-For `refuse`, or a cause with no kind, explain what an allowance would open, using the content of `reason`, and show another way that keeps the boundary. For example, the user runs the command in their own terminal and pastes the output. Do not call it through `run-approved.sh`, because an approved command has no limits and its output goes into the conversation. Do not show a command that adds it.
+For `refuse`, or a cause that cannot be allowed (such as `unable to unlink old`), explain what an allowance would open, using the content of `reason`, and show another way that keeps the boundary. For example, the user runs the command in their own terminal and pastes the output. Do not call it through `run-approved.sh`, because an approved command has no limits and its output goes into the conversation. Do not show a command that adds it.
 
 For `confirm`, explain what the wide scope opens before giving the command with `--yes`. If there is a narrower value, suggest it (`read` instead of `dir`, the exact host instead of `*.`).
 
