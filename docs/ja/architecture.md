@@ -344,7 +344,7 @@
 
 | # | 分類 | 構成要素 | 導入先 | 役割 |
 |---|---|---|---|---|
-| 98 | スキル | `skills/sandbox-allow/scripts/publish.sh` | 3 と同じ | `push` は、現在のブランチを同じ名前で `origin` に push する。`pr` は、現在のブランチから `gh pr create` で PR を作る。どちらも、先に 10.2 の検査を行う。検査に通らないときは、`result: refused`、理由、利用者の承認を得て `run-approved.sh` で呼ぶ 1 行（`user_command:`）を出す。理由が本文のファイルについてのときは、Claude は代わりにファイルを直し、フックについてのときは、先にフックを解説する（`rules/sandbox.md`）。標準の設定は、前に `sh` を付けず、パス（`~/.claude/skills/sandbox-allow/scripts/publish.sh push`）で実行する。`sh` で始まる `sandbox.excludedCommands` のパターンを、43 はすべてのスキルのスクリプトに一致しうるものとみなし、それらをすべて拒否するためである |
+| 98 | スキル | `skills/sandbox-allow/scripts/publish.sh` | 3 と同じ | `push` は、現在のブランチを同じ名前で `origin` に push する。`pr` は、現在のブランチから `gh pr create` で PR を作る。どちらも、先に 10.2 の検査を行う。検査に通らないときは、`result: refused`、理由、利用者の承認を得て `run-approved.sh` で呼ぶ 1 行（`user_command:`）を出す。理由が本文のファイルについてのときは、Claude は代わりにファイルを直す。98 は最初の理由で止まるため、Claude は、理由によらず、呼ぶ前に本文のファイルとフックを確かめ、フックを解説する（`rules/sandbox.md`）。標準の設定は、前に `sh` を付けず、パス（`~/.claude/skills/sandbox-allow/scripts/publish.sh push`）で実行する。`sh` で始まる `sandbox.excludedCommands` のパターンを、43 はすべてのスキルのスクリプトに一致しうるものとみなし、それらをすべて拒否するためである |
 | 99 | テスト | `tests/test_publish.sh` | 導入しない | 引数を記録する偽の `git` と `gh` で、98 が実行するコマンドの形と、10.2 の検査に通らないときに何も実行しないことを確かめる |
 
 ### 10.2 検査

@@ -109,11 +109,15 @@ case $status in 126 | 127) pass ;; *) fail "path not found: no file to compare, 
 approved_call -- env
 assert_not_contains "does not pass its own values to the command" "$(cat "$APPROVED_WORK/stdout")" "Test command"
 # Assignments anywhere in a line, and the variables of for.
-names=$(grep -v '^ *#' "$APPROVED_SCRIPT" | grep -oE '(^|[ ;&|(])[A-Za-z_][A-Za-z0-9_]*=|^ *for [A-Za-z_][A-Za-z0-9_]*' \
-    | sed -e 's/=$//' -e 's/^.*[ ;&|(]//' | sort -u)
+approved_variables() {
+    grep -v '^ *#' | grep -oE '(^|[ ;&|(])[A-Za-z_][A-Za-z0-9_]*=|^ *for [A-Za-z_][A-Za-z0-9_]*' \
+        | sed -e 's/=$//' -e 's/^.*[ ;&|(]//' | sort -u
+}
+assert_eq "finds variables at the start and in the middle of a line, and those of for" "first last loop middle" \
+    "$(printf '%s\n' 'first=1' '[ -f x ] && middle=1' 'for loop do' 'case x in x) last=1 ;; esac' '# comment=1' \
+        | approved_variables | tr '\n' ' ' | sed 's/ $//')"
+names=$(approved_variables < "$APPROVED_SCRIPT")
 assert_contains "finds the variables of the script" "$names" "_what"
-assert_contains "finds a variable assigned in the middle of a line" "$names" "_file"
-assert_contains "finds the variable of for" "$names" "_argument"
 assert_empty "every variable of the script starts with _" "$(printf '%s\n' "$names" | grep -v '^_')"
 # A name that the script uses inside is not run in place of a command.
 for name in usage_error refuse is_interpreter file_to_compare file_sha256; do
@@ -226,6 +230,7 @@ prints nothing|exit 0
 prints the right value and fails|echo '$APPROVED_SHA  -'; exit 1
 prints something else|echo 'error: x'
 prints a short value|echo 'abc123  -'
+prints a value with 63 characters|echo '${APPROVED_SHA%?}  -'
 prints a value with 65 characters|echo '${APPROVED_SHA}0  -'
 prints upper case|echo '$APPROVED_UPPER_SHA  -'
 LIST
