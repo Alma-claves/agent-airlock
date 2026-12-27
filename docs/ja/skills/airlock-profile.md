@@ -39,10 +39,10 @@ argument-hint: "[ツールか言語の名前、または直すプロファイル
 
 ### 個別に追加した許可から作る
 
-利用者に、次の 1 行をプロンプトで実行してもらう。設定ファイルはサンドボックスの中から読めないため、Claude は実行しない。
+設定ファイルはサンドボックスの中から読めないため、次の 1 行を呼び、利用者が承認する。呼ぶ前に、ルールの「利用者の承認を得て実行する」のとおりに解説する。`--sha256` の値は `shasum -a 256 ~/.claude/skills/airlock-profile/scripts/profile.sh`（Linux では `sha256sum`）で求める。利用者が、`--` の後の部分を自分で `!` で実行してもよい。
 
 ```
-! sh ~/.claude/skills/airlock-profile/scripts/profile.sh candidates
+~/.claude/skills/sandbox-allow/scripts/run-approved.sh --what 'Show the allowances added one by one' --impact 'Changes nothing. The values in the settings appear in the conversation' --sha256 <値> -- sh ~/.claude/skills/airlock-profile/scripts/profile.sh candidates
 ```
 
 出力は、利用者の設定にあり、`install.sh` の台帳にない値を、プロファイルの形にしたものである。`skipped` は、MCP の許可や追加ディレクトリなど、プロファイルに置けない種類の件数である。このうちどれをまとめるかを、利用者に確かめる。
@@ -51,10 +51,10 @@ argument-hint: "[ツールか言語の名前、または直すプロファイル
 
 ### 自作のプロファイルを直す
 
-利用者に、次の 1 行をプロンプトで実行してもらい、今の中身を得る。`rust` は直すプロファイルの名前にする。
+同じように次の 1 行を呼び、今の中身を得る。`rust` は直すプロファイルの名前にする。
 
 ```
-! sh ~/.claude/skills/airlock-profile/scripts/profile.sh show rust
+~/.claude/skills/sandbox-allow/scripts/run-approved.sh --what 'Show the profile rust' --impact 'Changes nothing. The content of the profile appears in the conversation' --sha256 <値> -- sh ~/.claude/skills/airlock-profile/scripts/profile.sh show rust
 ```
 
 同梱のプロファイルを直すときは、`config/profiles/<名前>.json` を読む。
