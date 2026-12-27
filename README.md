@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-agent-airlock installs the Bash sandbox and permission settings for Claude Code with one command. It uses the OS sandbox to limit where the commands Claude runs can write and which hosts they can reach. When a command fails because it used a host or path that is not allowed, agent-airlock checks whether it is safe to allow that host or path. If it is, agent-airlock shows you the command that adds it.
+agent-airlock installs the Bash sandbox and permission settings for Claude Code with one command. It uses the OS sandbox to limit where the commands Claude runs can write and which hosts they can reach. A command you approve through `run-approved.sh` is an exception and runs without this limit. When a command fails because it used a host or path that is not allowed, agent-airlock checks whether it is safe to allow that host or path. If it is, agent-airlock shows you the command that adds it.
 
 ## Features
 
