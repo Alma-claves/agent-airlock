@@ -100,7 +100,7 @@
 
 ## 5. 恒久の追加の手順
 
-自分のターミナルで実行する。Claude Code のセッションからは設定ファイルに書き込めない。
+自分のターミナルで実行する。Claude Code のセッションからは設定ファイルに書き込めない。利用者が `run-approved.sh` で承認したコマンドは例外だが、Claude は `allow.sh add` をその方法で呼ばない決まりである。
 
 ```bash
 A=~/.claude/skills/sandbox-allow/scripts/allow.sh

@@ -18,10 +18,30 @@ APPROVED_OTHER_CASE="$SKILL_HOME/.claude/skills/sandbox-allow/scripts/RUN-approv
 [ -e "$APPROVED_OTHER_CASE" ] || cp skills/sandbox-allow/scripts/run-approved.sh "$APPROVED_OTHER_CASE"
 # With the settings that meet the conditions to allow, so that a denial comes from the form of the command.
 skill_settings "$(cat config/base.json)"
+# Pass the call in argument 2 also to run-approved.sh, with a harmless command after --, and check that it runs that
+# command. In a call whose command runs a file (sh and a path, or the form in the skill), the harmless command also runs
+# a file, and the value of --sha256 is replaced with the one of that file. A call that lacks --sha256 there, or has it
+# without a file, is refused, so the test fails.
+APPROVED_RAN="$SKILL_HOME/work/ran"
+printf ': > "$1"\n' > "$SKILL_HOME/work/harmless.sh"
+APPROVED_HARMLESS_SHA=$({ shasum -a 256 < "$SKILL_HOME/work/harmless.sh" 2>/dev/null || sha256sum < "$SKILL_HOME/work/harmless.sh"; } | cut -d ' ' -f 1)
+approved_accepts() {
+    rm -f "$APPROVED_RAN"
+    case ${2#* -- } in
+        "sh "* | "x "*) harmless="sh harmless.sh ran" ;;
+        *) harmless="touch ran" ;;
+    esac
+    options=$(printf '%s\n' "${2%% -- *}" | sed "s/ --sha256 [^ ]*/ --sha256 $APPROVED_HARMLESS_SHA/")
+    approved_output=$(cd "$SKILL_HOME/work" && HOME=$SKILL_HOME "$TEST_SHELL" -c "$TEST_SHELL $options -- $harmless" 2>&1)
+    assert_eq "$1: run-approved.sh accepts the call" "0 " "$? $approved_output"
+    if [ -e "$APPROVED_RAN" ]; then pass; else fail "$1: run-approved.sh runs the command" "$2"; fi
+}
 while IFS='|' read -r label command; do
     [ -n "$label" ] || continue
     assert_empty "prompt hook: leaves the prompt of run-approved.sh to the user [$label]" "$(skill_request "$command" \
         | HOME=$SKILL_HOME CLAUDE_PROJECT_DIR=$SKILL_HOME/work "$TEST_SHELL" "$PROMPT_HOOK")"
+    # Without arguments the hook has nothing to deny, but the script needs them.
+    [ "$label" = "no arguments" ] || approved_accepts "call [$label]" "$command"
 done <<LIST
 command in permissions.deny|$APPROVED_CALL -- git rebase origin/main
 file with --sha256|$APPROVED_CALL --sha256 0123 -- sh /tmp/x.sh
@@ -100,6 +120,7 @@ for document in rules/sandbox.md skills/sandbox-allow/SKILL.md skills/airlock-pr
     if [ -n "$calls" ]; then pass; else fail "$document: has a call of run-approved.sh"; fi
     while IFS= read -r command; do
         assert_empty "$document: the hook leaves the call to the user [$command]" "$(skill_behavior "$command")"
+        approved_accepts "$document [$command]" "$command"
     done <<LIST
 $calls
 LIST

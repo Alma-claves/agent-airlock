@@ -207,6 +207,20 @@ assert_eq "merge: puts its own ask back when it was removed" "$(jq -c '["Bash(rm
     "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
 install_run --uninstall >/dev/null
 assert_eq "merge: uninstall removes only its own ask" '["Bash(rm *)"]' "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+# Rules that differ only a little from its own one are counted as other rules, and are kept.
+install_home_reset ask-close
+mkdir -p "$INSTALL_HOME/.claude"
+jq '{permissions: {ask: (.permissions.ask[0] | [sub(" \\*\\)$"; ")"), sub("^Bash\\("; "Bash(sh ")])}}' config/base.json > "$INSTALL_SETTINGS"
+assert_eq "close ask: the rules without the last * and with sh in front" \
+    '["Bash(~/.claude/skills/sandbox-allow/scripts/run-approved.sh)","Bash(sh ~/.claude/skills/sandbox-allow/scripts/run-approved.sh *)"]' \
+    "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+INSTALL_CLOSE_ASK=$(jq -c .permissions.ask "$INSTALL_SETTINGS")
+output=$(install_run --os Linux)
+assert_contains "close ask: warns about both" "$output" "Warning: permissions.ask has 2 other rule(s)."
+assert_eq "close ask: adds its own rule next to them" "$(jq -c --argjson close "$INSTALL_CLOSE_ASK" '$close + .permissions.ask' config/base.json)" \
+    "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+install_run --uninstall >/dev/null
+assert_eq "close ask: uninstall keeps them" "$INSTALL_CLOSE_ASK" "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
 install_home_reset ask-only
 install_run --os Linux >/dev/null
 install_run --uninstall >/dev/null

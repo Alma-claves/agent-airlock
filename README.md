@@ -6,9 +6,9 @@ agent-airlock installs the Bash sandbox and permission settings for Claude Code 
 
 ## Features
 
-- **The OS sandbox limits writes and hosts**: Bash commands run inside the OS sandbox and can write and connect only where you allow it. The limit holds no matter what the model decides or how the command is written
+- **The OS sandbox limits writes and hosts**: Bash commands run inside the OS sandbox and can write and connect only where you allow it. The limit holds no matter what the model decides or how the command is written. A command you approve through `run-approved.sh` is an exception and runs without it
 - **Additions are checked and suggested**: When a command fails, the bundled hook and skill find the cause, check whether to allow it, and show the command that adds the narrowest scope. Dangerous values, such as the location of credentials, are never written to the settings even if you run the command
-- **Rules decide what Bash and MCP may do**: For Bash commands and MCP tool calls, permission rules and hook rules decide whether to run them without approval or deny them. Even in auto mode, the decision to allow does not rely on the model
+- **Rules decide what Bash and MCP may do**: For Bash commands and MCP tool calls, permission rules and hook rules decide whether to run them without approval or deny them. The only exception is `run-approved.sh`, which asks for your approval. Even in auto mode, the decision to allow does not rely on the model
 - **You approve the exceptions one by one**: When a command cannot run inside the sandbox or is denied, Claude explains it and calls it through `run-approved.sh`. It runs outside the sandbox only if you approve it in the prompt, also from Remote Control
 - **MCP tools need your permission**: Only the MCP tools you allowed can be called. When you add a new server, the `mcp-onboard` skill guides you through the review and the settings
 
@@ -64,8 +64,8 @@ With the base settings, each operation is handled as follows.
 | Operation | How it is handled |
 |---|---|
 | Bash commands | Run inside the OS sandbox. They can write only to the working directory and the temporary directory |
-| Network | Only GitHub hosts can be reached. Other hosts are denied without asking |
-| Reading credentials | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude.json`, and others cannot be read by commands or by the file tools |
+| Network | Only GitHub hosts can be reached. Other hosts are denied without asking. This does not apply to a command you approve through `run-approved.sh` |
+| Reading credentials | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude.json`, and others cannot be read by commands or by the file tools. A command you approve through `run-approved.sh` can read them |
 | `git fetch` and read operations of `gh` | Run outside the sandbox without approval, because they need credentials. `git fetch` is limited to forms with fixed arguments, such as `git fetch origin` |
 | `git push`, rewriting history, creating or merging PRs | Claude cannot run them directly. It pushes the current branch and opens a PR only through `publish.sh` of the `sandbox-allow` skill, which refuses protected branches (`main`, `master`, `develop`, and the default branch), pre-push hooks, Git LFS, and settings it cannot check. Rewriting history and merging stay with you: Claude calls them through `run-approved.sh`, and they run only if you approve. You can also run them yourself at the prompt with `!` |
 | Commands that cannot run inside the sandbox, or that are denied | Claude explains the command and calls it through `run-approved.sh` of the `sandbox-allow` skill. The approval prompt appears, also in Remote Control, and the command runs once, outside the sandbox, only if you approve. An approved command has no file or network limits, so read what it does first |

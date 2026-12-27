@@ -136,3 +136,11 @@ assert_eq "config: finds another ask rule in the base settings" "Bash(rm *)" \
     "$(jq '.permissions.ask += ["Bash(rm *)"]' config/base.json | ask_leftover config/base.json)"
 assert_eq "config: finds the rule for run-approved.sh in a profile" "Bash($APPROVED_PATTERN)" \
     "$(jq -n --arg rule "Bash($APPROVED_PATTERN)" '{permissions: {ask: [$rule]}}' | ask_leftover config/profiles/node.json)"
+# The check compares the whole rule. A rule that differs only a little from the one for run-approved.sh is not accepted.
+while IFS= read -r rule; do
+    assert_eq "config: finds an ask rule close to the one for run-approved.sh [$rule]" "$rule" \
+        "$(jq --arg rule "$rule" '.permissions.ask += [$rule]' config/base.json | ask_leftover config/base.json)"
+done <<LIST
+Bash(${APPROVED_PATTERN% \*})
+Bash(sh $APPROVED_PATTERN)
+LIST

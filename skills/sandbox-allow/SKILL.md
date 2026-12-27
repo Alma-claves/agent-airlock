@@ -6,7 +6,7 @@ argument-hint: "[failed command or error message]  (default: the command that ju
 
 # Sandbox Allow
 
-The sandbox and the permission rules are the boundary that separates a session from credentials, other projects, hosts that are not allowed, and other sessions. The boundary would mean nothing if a session could widen it, so Claude Code prevents writes to the settings files from inside the sandbox. This skill finds the cause and makes the judgment, and the user makes every permanent change in their own terminal.
+The sandbox and the permission rules are the boundary that separates a session from credentials, other projects, hosts that are not allowed, and other sessions. A command that the user approves through `run-approved.sh` is an exception and runs outside it. The boundary would mean nothing if a session could widen it, so Claude Code prevents writes to the settings files from inside the sandbox. This skill finds the cause and makes the judgment, and the user makes every permanent change in their own terminal.
 
 Follow these throughout this skill:
 
