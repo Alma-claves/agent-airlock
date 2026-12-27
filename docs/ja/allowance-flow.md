@@ -175,7 +175,7 @@ OS のサンドボックスがプロキシ以外への接続を禁止し、プ�
 
 | 対象 | 扱い |
 |---|---|
-| `sandbox.excludedCommands` のコマンド | ファイルと通信の制限なしで動く。操作は `permissions.allow` か `permissions.deny` で定める（`run-approved.sh` だけは `permissions.ask` に置き、必ず承認プロンプトが出る）。`permissions.allow` に一致すれば、作業ディレクトリの外のパスを含んでも承認プロンプトが出ない。サンドボックスの中で動く、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）は、`permissions.allow` に一致しても外のパスで承認プロンプトが出る。読み取りだけのコマンド（`cat`、`ls` など）は、サンドボックスで読める場所なら承認プロンプトなしで通り、読めない場所なら承認プロンプトが出る（2026-11-28 に確かめたのは、除外コマンドが外のパスで承認プロンプトが出ないこと（`git fetch <外のパス>`・`./gradlew -D...=/opt/...`）と、読み取りだけではないコマンドが外のパスで承認プロンプトが出ること（`sh <~/.claude/skills の下のスクリプト>`）の 2 つで、読み取りだけのコマンド（`cat`、`ls`）の扱いは確かめていない） |
+| `sandbox.excludedCommands` のコマンド | ファイルと通信の制限なしで動く。操作は `permissions.allow` か `permissions.deny` で定める（`run-approved.sh` だけは `permissions.ask` に置き、承認プロンプトが出る）。`permissions.allow` に一致すれば、作業ディレクトリの外のパスを含んでも承認プロンプトが出ない。サンドボックスの中で動く、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）は、`permissions.allow` に一致しても外のパスで承認プロンプトが出る。読み取りだけのコマンド（`cat`、`ls` など）は、サンドボックスで読める場所なら承認プロンプトなしで通り、読めない場所なら承認プロンプトが出る（2026-11-28 に確かめたのは、除外コマンドが外のパスで承認プロンプトが出ないこと（`git fetch <外のパス>`・`./gradlew -D...=/opt/...`）と、読み取りだけではないコマンドが外のパスで承認プロンプトが出ること（`sh <~/.claude/skills の下のスクリプト>`）の 2 つで、読み取りだけのコマンド（`cat`、`ls`）の扱いは確かめていない） |
 | Claude のファイル操作ツール | 権限のルールと、`permissions.blockReadsOutsideWorkingDirectories`・`permissions.blockWritesOutsideWorkingDirectories` で制限する |
 | stdio の MCP サーバー | 利用者のマシンで、Claude Code の外のプロセスとして、ファイルと通信の制限なしに動く。導入は、`sandbox.excludedCommands` にコマンドを加えるのと同じ基準で判断する（7 章） |
 | HTTP などの遠隔の MCP サーバー | 利用者のマシンでは何も実行しない。接続するのは Claude Code のプロセスであり、`sandbox.network.allowedDomains` に接続先を加えても、接続は直らない。ツールは、権限のルールと MCP のフック（`mcp-allow-hook.sh`）で許可と拒否を設定し、サーバーの側の設定で狭める（7 章） |

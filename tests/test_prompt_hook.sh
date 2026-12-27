@@ -712,6 +712,8 @@ skill_settings "$SKILL_OK"
 # A simple call of run-approved.sh by its path gets no answer, so Claude Code shows the approval prompt to the user.
 # Every other form is denied, and no form is allowed.
 APPROVED_PATH='~/.claude/skills/sandbox-allow/scripts/run-approved.sh'
+assert_eq "prompt hook: the path of run-approved.sh is the one in the base settings" "$APPROVED_PATH *|Bash($APPROVED_PATH *)" \
+    "$(jq -r '[(.sandbox.excludedCommands[] | select(contains("run-approved"))), .permissions.ask[]] | join("|")' config/base.json)"
 APPROVED_CALL="$APPROVED_PATH --what 'Rebase the branch' --impact 'Local commits'"
 mkdir -p "$SKILL_HOME/.claude/skills/sandbox-allow/scripts" "$SKILL_HOME/.claude/skills/other/scripts"
 cp skills/sandbox-allow/scripts/run-approved.sh "$SKILL_HOME/.claude/skills/sandbox-allow/scripts/"

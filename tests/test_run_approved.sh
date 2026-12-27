@@ -20,7 +20,7 @@ approved_call() {
     approved_run --what 'Test command' --impact 'Nothing' "$@"
 }
 approved_sha() {
-    shasum -a 256 < "$1" | cut -d ' ' -f 1
+    { shasum -a 256 < "$1" 2>/dev/null || sha256sum < "$1"; } | cut -d ' ' -f 1
 }
 # Check that the last call ran nothing: argument 2 is the exit code, and argument 3 is the expected one. Argument 4 is
 # a part of the standard error.
