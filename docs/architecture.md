@@ -176,7 +176,7 @@ The three hooks, `allow.sh`, and `publish.sh` (98) find their own location witho
 43 returns nothing, and so leaves the approval prompt to the user, only for a command that meets all of the following conditions. If the check of them fails partway, it denies the command. It never returns allow for `run-approved.sh`.
 
 - The first word, up to the first space, is exactly `~/.claude/skills/sandbox-allow/scripts/run-approved.sh`, the text in `sandbox.excludedCommands` and `permissions.ask` of the base settings. An absolute path, a quoted path, `sh` in front, and leading spaces are not accepted, because such a call would not match those patterns
-- The command has none of the characters in the first row of the table below, even inside quotes, and no control characters, including tabs. No other command or expansion can be mixed in, and the user sees in the prompt the text that runs
+- The command has none of the characters in the first row of the table below, even inside quotes, and no control characters, including tabs. It also has no characters that are invisible or change the direction of the text (`Cf`, `Zl`, and `Zp` of Unicode), such as U+202E and U+200B. No other command or expansion can be mixed in, and the user sees in the prompt the text that runs
 - `tool_input.dangerouslyDisableSandbox` in the input is missing or `false`
 
 43 allows only commands that meet all of the following conditions. If even one cannot be verified, it denies the command.
@@ -398,6 +398,8 @@ The names of interpreters are `sh`, `bash`, `zsh`, `dash`, `ksh`, `fish`, `pytho
 | 115 | A rewrite in the short time between the comparison and the run is not prevented, and neither is a rewrite of another file that the compared file calls | Another process, or a command running in the background, could change what runs |
 | 116 | The content of commands that read what to do from a configuration file (`make`, `npm run`) or that wrap another command (`env`, `sudo`) is not compared | A script given to `env sh x.sh` runs without `--sha256` |
 | 117 | Names of interpreters outside the list, and versions of names other than `python3` (such as `perl5.34`), are not treated as interpreters | A script given to them runs without `--sha256` |
-| 118 | Claude writes the summary and the impact, and the script does not check whether they are true | The user decides from the command itself and the explanation in the conversation |
-| 119 | The script cannot tell whether the approval prompt appeared | If the rule in `permissions.ask` is removed while the one in `sandbox.excludedCommands` stays, the permission mode decides, and in auto mode a call could run without the prompt. `sh install.sh` puts the rule back |
-| 120 | `allow.sh add` and `install.sh` are not refused | The rules forbid Claude to call them this way (principle 2). The user denies such a call |
+| 118 | The file to compare is chosen only from the arguments. A file given to an option before the script (`bash -o pipefail x.sh` where a file `pipefail` exists, `node -r a.js b.js`) is chosen instead of the script, and a script that the interpreter finds in `PATH` (`sh x.sh` where only `PATH` has it) is not chosen | The script can run without being compared. The rules tell Claude to write the path of the script right after the interpreter |
+| 119 | Claude writes the summary and the impact, and the script does not check whether they are true | The user decides from the command itself and the explanation in the conversation |
+| 120 | `shasum`, `sha256sum`, and the command itself are found in the `PATH` of the session | As with limitation 82, it is assumed that this `PATH` has no location that can be rewritten |
+| 121 | The script cannot tell whether the approval prompt appeared | If the rule in `permissions.ask` is removed while the one in `sandbox.excludedCommands` stays, the permission mode decides, and in auto mode a call could run without the prompt. `sh install.sh` puts the rule back |
+| 122 | `allow.sh add` and `install.sh` are not refused | The rules forbid Claude to call them this way (principle 2). The user denies such a call |

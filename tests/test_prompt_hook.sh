@@ -787,6 +787,12 @@ for code in 012 015 011 001 033 177; do
     assert_eq "prompt hook: denies run-approved.sh [control character $code]" deny \
         "$(skill_behavior "$APPROVED_CALL -- echo a${character%x}b")"
 done
+# Characters that make the command look different in the prompt: right-to-left override, zero width space, zero width
+# no-break space, line separator, and paragraph separator.
+for code in 202e 200b feff 2028 2029; do
+    character=$(printf '"\\u%s"' "$code" | jq -r .)
+    assert_eq "prompt hook: denies run-approved.sh [U+$code]" deny "$(skill_behavior "$APPROVED_CALL -- echo a${character}b")"
+done
 assert_eq "prompt hook: denies run-approved.sh [tab after the path]" deny \
     "$(skill_behavior "$APPROVED_PATH$(printf '\t')--what a --impact b -- git status")"
 assert_eq "prompt hook: denies run-approved.sh [NUL]" deny \

@@ -78,8 +78,8 @@ Choose from the narrowest scope.
 ~/.claude/skills/sandbox-allow/scripts/run-approved.sh --what '<what it does>' --impact '<what it changes>' [--sha256 <value>] -- <command> [arguments]
 ```
 
-- Just before the call, always write in the conversation what the command does and its impact (the files and external services it changes, and whether that can be undone). When it runs a script file, read the file and explain its content.
-- When the command runs a file (`sh x.sh`, `./gradlew`), pass its SHA-256 in `--sha256`. Get it with `shasum -a 256 <file>` or `sha256sum <file>`. When the command names no file, do not add it.
+- Just before the call, always write in the conversation what the command does and its impact (the files and external services it changes, and whether that can be undone). When it runs a script file, read the file and explain its content. Write `--what` and `--impact` without the characters that the hook denies (parentheses, `;`, `&`, and so on).
+- When the command runs a file (`sh x.sh`, `./gradlew`), pass its SHA-256 in `--sha256`. Get it with `shasum -a 256 <file>` or `sha256sum <file>`. Write the path of the script right after the interpreter. When the command names no file, do not add it.
 - For several steps or a pipe, and when an argument contains a character that the hook denies (`*`, `$`, `;`, and so on, also inside quotes), write a script file in the working directory or under `$TMPDIR`, and pass its absolute path as the file to run.
 - When the user denies it, do not repeat the same call, and do not try to run it in another way.
 - Ask the user to run a line with `!` only when `run-approved.sh` cannot run it: interactive input, a command that is defined to be run in the terminal of the user (such as `allow.sh add`), or an environment where `run-approved.sh` is not installed yet.
@@ -109,7 +109,7 @@ In the next turn, take the user's reply and find out whether they added it, allo
 - Allowed only this time: as in "This command only" in Step 3, call the command through `run-approved.sh`
 - Not allowed: continue the work without the allowance
 
-For `refuse`, or a cause with no kind, explain what an allowance would open, using the content of `reason`, and show another way that keeps the boundary. For example, call the command once through `run-approved.sh`, or the user runs it in their own terminal and pastes the output. Do not show a command that adds it.
+For `refuse`, or a cause with no kind, explain what an allowance would open, using the content of `reason`, and show another way that keeps the boundary. For example, the user runs the command in their own terminal and pastes the output. Do not call it through `run-approved.sh`, because an approved command has no limits and its output goes into the conversation. Do not show a command that adds it.
 
 For `confirm`, explain what the wide scope opens before giving the command with `--yes`. If there is a narrower value, suggest it (`read` instead of `dir`, the exact host instead of `*.`).
 

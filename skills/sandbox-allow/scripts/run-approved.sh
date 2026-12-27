@@ -23,10 +23,11 @@
 # Exit codes when it runs nothing: 1 the file could not be confirmed, 2 wrong usage
 set -u
 
-USAGE="Usage: run-approved.sh --what TEXT --impact TEXT [--sha256 VALUE] -- COMMAND [ARG...]"
+# The names of all variables start with _ so that a variable that the command inherits is not changed.
+_usage="Usage: run-approved.sh --what TEXT --impact TEXT [--sha256 VALUE] -- COMMAND [ARG...]"
 
 usage_error() {
-    printf 'error: %s. Nothing was run\n%s\n' "$1" "$USAGE" >&2
+    printf 'error: %s. Nothing was run\n%s\n' "$1" "$_usage" >&2
     exit 2
 }
 
@@ -85,7 +86,6 @@ file_sha256() {
     printf '%s' "$_line"
 }
 
-# The names start with _ so that a variable that the command inherits is not changed.
 _what=
 _impact=
 _expected=

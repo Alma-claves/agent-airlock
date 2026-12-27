@@ -67,7 +67,7 @@ When the work is committed, push the current branch and open a PR with `publish.
 | Write the PR body with the Write tool to a file inside the work tree (`.claude/pr-body.md`), run `~/.claude/skills/sandbox-allow/scripts/publish.sh pr --base <branch> --title '<title>' --body-file .claude/pr-body.md`, add `--draft` only when asked, and delete the body file after the PR is opened | `gh pr create`, or a body file under `$TMPDIR` or outside the work tree |
 | Put the title in single quotes | `$`, a backquote, or `$(...)` in the title (the command then runs inside the sandbox and fails) |
 
-When the script prints `result: refused`, do not work around it. Tell the user the reason, and call the line in `user_command:` through `run-approved.sh`. When it is `none`, only tell the user the reason. Rebasing and force-pushing are for the user to decide, so they also go through `run-approved.sh`.
+When the script prints `result: refused`, do not work around it. Tell the user the reason, and call the line in `user_command:` through `run-approved.sh`. The line for a PR contains `&&`, so write it to a script file and call that file. When it is `none`, only tell the user the reason. Rebasing and force-pushing are for the user to decide, so they also go through `run-approved.sh`.
 
 ## Operations the session cannot run
 
@@ -88,8 +88,9 @@ Just before the call, always write two things in the conversation: an explanatio
 |---|---|---|
 | Call it by the path above, on its own | Put `sh` in front, write the path in another form, or add a pipe or a redirect | The hook denies every other form |
 | Write one command after `--`. For several steps or a pipe, write a script file in the working directory or under `$TMPDIR` with the Write tool, and pass that file | Join commands with `;` or `&&`, or put them in one line with `sh -c` | The user approves what they can read, and the file is compared before it runs |
-| Do the same when an argument contains a character that the hook denies, even inside quotes (`;`, `&`, `\|`, `<`, `>`, `$`, a backquote, `(`, `)`, `\`, `*`, `?`, `[`, `]`, `{`, `}`, a tab, or a newline). Write the file under `$TMPDIR` with its absolute path | Write `$TMPDIR` or `*.example.com` in the call | The hook denies a call with such a character |
-| When the command runs a file (`sh x.sh`, `./gradlew`), pass the SHA-256 of the file you explained in `--sha256`. Get it with `shasum -a 256 <file>` or `sha256sum <file>` | Pass `--sha256` when the command names no file, or change the file after the explanation | The script runs nothing when the value is missing or does not match |
+| Write `--what` and `--impact` in plain words, without the characters in the next row. Use commas instead of parentheses and semicolons | `--impact 'Rewrites local commits (undo with reflog)'` | The hook reads the whole call, including these two |
+| Write a script file also when an argument of the command contains a character that the hook denies, even inside quotes (`;`, `&`, `\|`, `<`, `>`, `$`, a backquote, `(`, `)`, `\`, `*`, `?`, `[`, `]`, `{`, `}`, a tab, or a newline). Write the file under `$TMPDIR` with its absolute path | Write `$TMPDIR` or `*.example.com` in the call | The hook denies a call with such a character |
+| When the command runs a file (`sh x.sh`, `./gradlew`), pass the SHA-256 of the file you explained in `--sha256`. Get it with `shasum -a 256 <file>` or `sha256sum <file>`. Write the path of the script right after the interpreter | Put options before the script, write a script that is only in `PATH`, pass `--sha256` when the command names no file, or change the file after the explanation | The script runs nothing when the value is missing or does not match |
 | When the user denies the call, stop and ask how to go on if needed | Repeat the same call, or try to run it in another way | The denial is the decision of the user |
 | Ask only for what cannot run inside the sandbox. If it can run there once an allowance is added, run it yourself after the allowance is added | Use it to skip adding an allowance that is needed again and again | An approved command has no file or network limits |
 
@@ -109,7 +110,7 @@ MCP tools run outside the OS sandbox. The tools of a remote server can change th
 
 ## When you ask the user to run a command
 
-Ask the user to run a command themselves (`! <command>`, or in their own terminal) only when `run-approved.sh` cannot run it: a command that needs interactive input, a command that is defined to be run in the terminal of the user (such as `allow.sh add`), or an environment where `run-approved.sh` is not installed yet. `!` does not work from Remote Control. When you ask, do the following.
+Ask the user to run a command themselves (`! <command>`, or in their own terminal) only when `run-approved.sh` cannot run it: a command that needs interactive input, a command that is defined to be run in the terminal of the user (`allow.sh add`, `install.sh`, and what the tables above leave to their own terminal, such as installing tools), or an environment where `run-approved.sh` is not installed yet. `!` does not work from Remote Control. When you ask, do the following.
 
 - Write absolute paths, and write git as `git -C <absolute path>`. `!` runs in the current directory of Claude's shell.
 - Make it one line. When several steps are needed, make a short script, ask for `! sh <script>`, and delete the script afterward.

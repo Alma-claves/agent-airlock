@@ -63,11 +63,13 @@ COMMAND_FORM_DEFS='
   def has_shell_syntax: test("[;&|<>`$()\\\\*?\\[\\]{}\\n\\r]");'
 # Print approved if the command is a simple call of run-approved.sh, written with the same path as in
 # sandbox.excludedCommands and permissions.ask of the base settings. For other input, print other.
+# Characters that are invisible or change the direction of the text (Cf, Zl, and Zp of Unicode) are also not accepted,
+# because the user could see a different command in the prompt from the one that runs.
 APPROVED_COMMAND_FILTER='
   if (.tool_input | type == "object" and stays_in_sandbox)
      and (.tool_input.command
           | type == "string"
-            and (has_shell_syntax or test("[[:cntrl:]]") | not)
+            and (has_shell_syntax or test("[[:cntrl:]\\p{Cf}\\p{Zl}\\p{Zp}]") | not)
             and split(" ")[0] == "~/.claude/skills/sandbox-allow/scripts/run-approved.sh")
   then "approved" else "other" end'
 # If the command has a form that may be allowed, print the interpreter name and the script path (with ~ expanded). For

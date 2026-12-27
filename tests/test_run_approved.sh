@@ -44,7 +44,9 @@ echo err >&2
 exit 7
 EOS
 chmod +x "$APPROVED_WORK/bin/mark" "$APPROVED_WORK/work/mark.sh"
-cp "$APPROVED_WORK/work/mark.sh" "$APPROVED_WORK/work/with space.sh"
+# The same behavior with different content, so that a comparison with the wrong one of the two files fails.
+{ cat "$APPROVED_WORK/work/mark.sh"; echo '# another file'; } > "$APPROVED_WORK/work/with space.sh"
+chmod +x "$APPROVED_WORK/work/with space.sh"
 APPROVED_SHA=$(approved_sha "$APPROVED_WORK/work/mark.sh")
 APPROVED_OTHER_SHA=0000000000000000000000000000000000000000000000000000000000000000
 
@@ -105,6 +107,9 @@ case $status in 126 | 127) pass ;; *) fail "path not found: no file to compare, 
 # The variables of the script do not reach the command.
 approved_call -- env
 assert_not_contains "does not pass its own values to the command" "$(cat "$APPROVED_WORK/stdout")" "Test command"
+names=$(sed -n 's/^ *\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$APPROVED_SCRIPT" | sort -u)
+assert_contains "finds the variables of the script" "$names" "_what"
+assert_empty "every variable of the script starts with _" "$(printf '%s\n' "$names" | grep -v '^_')"
 # A name that the script uses inside is not run in place of a command.
 for name in usage_error refuse is_interpreter file_to_compare file_sha256; do
     approved_call -- "$name"
@@ -172,8 +177,9 @@ approved_call --sha256 '' -- mark
 approved_assert_not_run "empty --sha256 without a file to compare" "$?" 1 "no file to compare"
 
 # The file changed after the value was taken.
+APPROVED_BEFORE=$(approved_sha "$APPROVED_WORK/work/with space.sh")
 printf '# changed\n' >> "$APPROVED_WORK/work/with space.sh"
-approved_call --sha256 "$APPROVED_SHA" -- "./with space.sh"
+approved_call --sha256 "$APPROVED_BEFORE" -- "./with space.sh"
 approved_assert_not_run "changed file" "$?" 1 "does not match"
 
 # The file cannot be read. root can read regardless of permissions, so this is not checked as root.
