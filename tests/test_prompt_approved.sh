@@ -30,16 +30,19 @@ approved_accepts() {
     rm -f "$APPROVED_RAN"
     first_word=${2#* -- }
     first_word=${first_word%% *}
+    # python3.12-config and the like are not interpreters, as in is_interpreter of run-approved.sh.
     case $first_word in
+        python3.*[!0-9.]*) harmless= ;;
         */* | x | sh | bash | zsh | dash | ksh | fish | python | python3 | python3.[0-9]* | node | bun | deno | ruby | perl | osascript)
             harmless="sh harmless.sh ran"
             ;;
         git) harmless="touch ran" ;;
-        *)
-            fail "$1: the test knows whether the first word runs a file [$first_word]"
-            return
-            ;;
+        *) harmless= ;;
     esac
+    if [ -z "$harmless" ]; then
+        fail "$1: the test knows whether the first word runs a file [$first_word]"
+        return
+    fi
     options=$(printf '%s\n' "${2%% -- *}" | sed "s/ --sha256 [^ ]*/ --sha256 $APPROVED_HARMLESS_SHA/")
     approved_output=$(cd "$SKILL_HOME/work" && HOME=$SKILL_HOME "$TEST_SHELL" -c "$TEST_SHELL $options -- $harmless" 2>&1)
     assert_eq "$1: run-approved.sh accepts the call" "0 " "$? $approved_output"
