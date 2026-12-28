@@ -404,4 +404,4 @@ Claude Code が、`sandbox.excludedCommands` と `permissions.allow` にある 9
 | 119 | 要約と影響範囲は Claude が書くもので、正しいかどうかをスクリプトは確かめない | 利用者は、コマンドそのものと会話の解説から判断する |
 | 120 | `shasum`、`sha256sum` と、コマンドそのものは、セッションの `PATH` から探す | 制限 82 と同じく、この `PATH` に書き換えられる場所がないことを前提にする |
 | 121 | 承認プロンプトが出たかどうかを、スクリプトは確かめられない | `sandbox.excludedCommands` の規則を残して `permissions.ask` の規則だけを除くと、権限のモードが決めるため、auto mode ではプロンプトなしで動きうる。`sh install.sh` で規則が戻る |
-| 122 | `allow.sh add` と `install.sh` を断らない | Claude がこの方法で呼ぶことは、ルールで禁じている（原則 2）。利用者は、そのような呼び出しを拒否する |
+| 122 | Claude への制限を変える操作を断らない。設定、スキルとルール、プロファイル、MCP サーバーの登録の書き換えであり、`allow.sh add`、`install.sh`、`apply-list.sh`、`profile.sh save` を含む | Claude がこの方法で呼ぶことは、書き込まない形も含めて、ルールで禁じている（原則 2）。利用者は、そのような呼び出しを拒否する |

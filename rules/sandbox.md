@@ -94,7 +94,16 @@ Just before the call, always write two things in the conversation: an explanatio
 | When the user denies the call, stop and ask how to go on if needed | Repeat the same call, or try to run it in another way | The denial is the decision of the user |
 | Ask only for what cannot run inside the sandbox and for what `permissions.deny` blocks. If it can run there once an allowance is added, run it yourself after the allowance is added | Use it to skip adding an allowance that is needed again and again | An approved command has no file or network limits |
 
-Do not call `allow.sh add` or `install.sh` through `run-approved.sh`. They change the settings that limit you, so the user runs them in their own terminal.
+Do not use `run-approved.sh` for an operation that changes the limits on you. The user runs it in their own terminal. Such an operation rewrites one of these:
+
+- The settings of Claude Code: `~/.claude/settings*.json`, and `.claude/settings*.json` of a project
+- The skills and the rules under `~/.claude`
+- The agent-airlock profiles: `~/.claude/agent-airlock/profiles/`
+- The registration of MCP servers: `claude mcp add`, `claude mcp remove`, `~/.claude.json`, and `.mcp.json`
+
+Never call `allow.sh add`, `install.sh`, `apply-list.sh`, or `profile.sh save` this way, not even in a form that writes nothing (without `--apply`, or with `--dry-run`). The user reads that output directly in their own terminal to decide whether to write. For `apply-list.sh` and `profile.sh save`, the value for `--expect` also comes from it. The same goes for any other command that rewrites one of the above, such as one that edits a settings file directly, and for a script file or `sh -c` that runs such a command inside.
+
+You can call the ones that write nothing and are not among those four: `profile.sh show`, `profile.sh candidates`, and `allow.sh check`.
 
 ## MCP tools
 
@@ -110,7 +119,7 @@ MCP tools run outside the OS sandbox. The tools of a remote server can change th
 
 ## When you ask the user to run a command
 
-Ask the user to run a command themselves (`! <command>`, or in their own terminal) only when `run-approved.sh` cannot run it: a command that needs interactive input, a command that is defined to be run in the terminal of the user (`allow.sh add`, `install.sh`, and what the tables above leave to their own terminal, such as installing tools), or an environment where `run-approved.sh` is not installed yet. `!` does not work from Remote Control. When you ask, do the following.
+Ask the user to run a command themselves (`! <command>`, or in their own terminal) only when `run-approved.sh` cannot run it: a command that needs interactive input, a command that is defined to be run in the terminal of the user (an operation that changes the limits on you, as the section above says, and what the tables above leave to their own terminal, such as installing tools), or an environment where `run-approved.sh` is not installed yet. `!` does not work from Remote Control. When you ask, do the following.
 
 - Write absolute paths, and write git as `git -C <absolute path>`. `!` runs in the current directory of Claude's shell.
 - Make it one line. When several steps are needed, make a short script, ask for `! sh <script>`, and delete the script afterward.

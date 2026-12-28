@@ -22,7 +22,7 @@ skill_settings "$(cat config/base.json)"
 # command. When the first word of the command has a / or is the name of an interpreter, or is the x that stands for any
 # command with --sha256 in the skill, the harmless command also runs a file, and the value of --sha256 is replaced with
 # the one of that file. A call that lacks --sha256 there, or has it without a file, is refused, so the test fails. Add
-# other words that run no file to the second pattern. A word in neither pattern fails, so that no call is missed.
+# other words that run no file to the branch of git. A word that no branch names fails, so that no call is missed.
 APPROVED_RAN="$SKILL_HOME/work/ran"
 printf ': > "$1"\n' > "$SKILL_HOME/work/harmless.sh"
 APPROVED_HARMLESS_SHA=$({ shasum -a 256 < "$SKILL_HOME/work/harmless.sh" 2>/dev/null || sha256sum < "$SKILL_HOME/work/harmless.sh"; } | cut -d ' ' -f 1)

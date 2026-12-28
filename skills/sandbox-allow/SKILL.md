@@ -11,7 +11,7 @@ The sandbox and the permission rules are the boundary that separates a session f
 Follow these throughout this skill:
 
 - Do not run `allow.sh add`. Do not edit `~/.claude/settings.json` or `.claude/settings*.json`. Do not recommend `excludedCommands` or `--add-dir` as a way around a denial.
-- Do not rerun a denied command outside the sandbox, or against a host that the check has not approved. The only way outside is `run-approved.sh`, where the user approves each call ("Run a command with the approval of the user" below). Do not call `allow.sh add` or `install.sh` through it.
+- Do not rerun a denied command outside the sandbox, or against a host that the check has not approved. The only way outside is `run-approved.sh`, where the user approves each call ("Run a command with the approval of the user" below). Do not use it for an operation that changes the limits on Claude (the settings, the skills and rules, the profiles, or the registration of MCP servers). That includes `allow.sh add`, `install.sh`, `apply-list.sh`, and `profile.sh save`, even in a form that writes nothing. The rules list the scope and what can be called.
 
 ## Step 1: Find the cause of the failure
 
