@@ -22,9 +22,10 @@ GIT_FORM_FILTER='
   | select(($deny | index($wide)) | not)
   | $rule'
 
-# excludedCommands run outside the sandbox, so an allow or deny in the same file decides how they are handled.
+# excludedCommands run outside the sandbox, so an allow, a deny, or an ask in the same file decides how they are
+# handled. ASK_FILTER limits ask to one rule.
 EXCLUDED_FILTER='
-  ((.permissions.allow // []) + (.permissions.deny // [])) as $rules
+  ((.permissions.allow // []) + (.permissions.deny // []) + (.permissions.ask // [])) as $rules
   | (.sandbox.excludedCommands // [])[]
   | . as $pattern
   | ("Bash(" + ($pattern | sub(" \\*$"; ""))) as $prefix
@@ -34,16 +35,20 @@ EXCLUDED_FILTER='
 # Do not put wildcards in the hosts.
 DOMAIN_FILTER='(.sandbox.network.allowedDomains // [])[] | select(contains("*"))'
 
-# Do not put settings that ask for approval.
-ASK_FILTER='(.permissions.ask // [])[]'
+# The only setting that asks for approval is the one for run-approved.sh in the base settings.
+APPROVED_PATTERN='~/.claude/skills/sandbox-allow/scripts/run-approved.sh *'
+ASK_FILTER='(.permissions.ask // [])[] | select($file != "config/base.json" or . != "Bash(\($approved))")'
+ask_leftover() {
+    jq -r --arg file "$1" --arg approved "$APPROVED_PATTERN" "$ASK_FILTER"
+}
 
 for file in config/base.json config/profiles/*.json; do
     [ -f "$file" ] || continue
     if jq empty "$file" 2>/dev/null; then pass; else fail "$file is valid JSON"; continue; fi
     assert_empty "$file: deny has the git * form for every git rule" "$(jq -r "$GIT_FORM_FILTER" "$file")"
-    assert_empty "$file: excludedCommands have an allow or deny" "$(jq -r "$EXCLUDED_FILTER" "$file")"
+    assert_empty "$file: excludedCommands have an allow, deny, or ask" "$(jq -r "$EXCLUDED_FILTER" "$file")"
     assert_empty "$file: no wildcard in the hosts" "$(jq -r "$DOMAIN_FILTER" "$file")"
-    assert_empty "$file: no permissions.ask" "$(jq -r "$ASK_FILTER" "$file")"
+    assert_empty "$file: no permissions.ask other than the one for run-approved.sh" "$(ask_leftover "$file" < "$file")"
     assert_empty "$file: no absolute path to a personal home" "$(grep -nE '/Users/|/home/' "$file")"
 done
 
@@ -117,3 +122,25 @@ assert_eq "base.json: allow has only the two forms of publish.sh" \
     "$(jq -c '[.permissions.allow[] | select(contains("publish.sh"))]' config/base.json)"
 assert_eq "base.json: git push and gh pr create stay in deny" 3 \
     "$(jq '[.permissions.deny[] | select(. == "Bash(git push *)" or . == "Bash(git * push *)" or . == "Bash(gh pr create *)")] | length' config/base.json)"
+
+# Claude runs a command with the approval of the user only through run-approved.sh (section 11 of
+# docs/architecture.md). It must be in ask, so that the call shows the approval prompt, and must not be in allow.
+assert_eq "base.json: excludedCommands has only one pattern of run-approved.sh" "[\"$APPROVED_PATTERN\"]" \
+    "$(jq -c '[.sandbox.excludedCommands[] | select(contains("run-approved"))]' config/base.json)"
+assert_eq "base.json: ask has only the rule for run-approved.sh" "[\"Bash($APPROVED_PATTERN)\"]" \
+    "$(jq -c '.permissions.ask' config/base.json)"
+assert_empty "base.json: run-approved.sh is not in allow or deny" \
+    "$(jq -r '(.permissions.allow + .permissions.deny)[] | select(contains("run-approved"))' config/base.json)"
+# The check of ask finds another rule in the base settings, and any rule in a profile.
+assert_eq "config: finds another ask rule in the base settings" "Bash(rm *)" \
+    "$(jq '.permissions.ask += ["Bash(rm *)"]' config/base.json | ask_leftover config/base.json)"
+assert_eq "config: finds the rule for run-approved.sh in a profile" "Bash($APPROVED_PATTERN)" \
+    "$(jq -n --arg rule "Bash($APPROVED_PATTERN)" '{permissions: {ask: [$rule]}}' | ask_leftover config/profiles/node.json)"
+# The check compares the whole rule. A rule that differs only a little from the one for run-approved.sh is not accepted.
+while IFS= read -r rule; do
+    assert_eq "config: finds an ask rule close to the one for run-approved.sh [$rule]" "$rule" \
+        "$(jq --arg rule "$rule" '.permissions.ask += [$rule]' config/base.json | ask_leftover config/base.json)"
+done <<LIST
+Bash(${APPROVED_PATTERN% \*})
+Bash(sh $APPROVED_PATTERN)
+LIST

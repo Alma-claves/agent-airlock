@@ -33,6 +33,10 @@ if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/allow.sh" ]; then pa
 if [ -f "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/publish.sh" ]; then pass; else fail "new: places publish.sh"; fi
 # The settings run publish.sh by its path, so that the prompt hook does not read the pattern as one for sh.
 if [ -x "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/publish.sh" ]; then pass; else fail "new: publish.sh can be executed"; fi
+if [ -x "$INSTALL_HOME/.claude/skills/sandbox-allow/scripts/run-approved.sh" ]; then pass; else fail "new: run-approved.sh can be executed"; fi
+INSTALL_ASK=$(jq -c .permissions.ask config/base.json)
+assert_eq "new: adds the ask rule for run-approved.sh" "$INSTALL_ASK" "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+assert_not_contains "new: does not warn about its own ask rule" "$output" "Warning: permissions.ask"
 if [ -f "$INSTALL_HOME/.claude/rules/agent-airlock/sandbox.md" ]; then pass; else fail "new: places the rules"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/SKILL.md" ]; then pass; else fail "new: places the mcp-onboard skill"; fi
 if [ -f "$INSTALL_HOME/.claude/skills/mcp-onboard/scripts/apply-list.sh" ]; then pass; else fail "new: places the script that writes the list"; fi
@@ -46,6 +50,8 @@ assert_eq "rerun: succeeds" 0 "$?"
 assert_contains "rerun: shows no changes" "$output" "  No changes"
 assert_eq "rerun: the settings do not change" "$before" "$(cat "$INSTALL_SETTINGS")"
 assert_empty "rerun: no duplicates" "$(jq -r '.permissions.deny | group_by(.) | map(select(length > 1)) | .[][0]' "$INSTALL_SETTINGS")"
+assert_eq "rerun: no extra ask rule" "$INSTALL_ASK" "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+assert_not_contains "rerun: does not warn about its own ask rule" "$output" "Warning: permissions.ask"
 assert_eq "rerun: no extra hook" 1 "$(jq '.hooks.PostToolUseFailure | length' "$INSTALL_SETTINGS")"
 assert_eq "rerun: no extra prompt hook" 1 "$(jq '.hooks.PermissionRequest | length' "$INSTALL_SETTINGS")"
 
@@ -187,9 +193,38 @@ assert_eq "merge: keeps the other keys" dark "$(jq -r .theme "$INSTALL_SETTINGS"
 assert_eq "merge: keeps the existing values first" internal.example.com "$(jq -r '.sandbox.network.allowedDomains[0]' "$INSTALL_SETTINGS")"
 assert_eq "merge: does not duplicate the same value" 1 "$(jq '[.sandbox.network.allowedDomains[] | select(. == "github.com")] | length' "$INSTALL_SETTINGS")"
 assert_contains "merge: keeps the existing allow" "$(jq -c .permissions.allow "$INSTALL_SETTINGS")" "Bash(ls *)"
-assert_contains "merge: warns when ask exists" "$output" "permissions.ask"
+assert_contains "merge: warns when another ask exists" "$output" "Warning: permissions.ask has 1 other rule(s)."
+assert_eq "merge: keeps the existing ask and adds its own" "$(jq -c '["Bash(rm *)"] + .permissions.ask' config/base.json)" \
+    "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
 backup=$(install_field "$output" "  Backup")
 assert_eq "merge: the backup keeps the original content" "$original" "$(cat "$backup")"
+output=$(install_run --os Linux)
+assert_contains "merge: counts only the other ask on a rerun" "$output" "Warning: permissions.ask has 1 other rule(s)."
+# A rule that the user removed is put back.
+jq '.permissions.ask = ["Bash(rm *)"]' "$INSTALL_SETTINGS" > "$INSTALL_WORK/edited" && cp "$INSTALL_WORK/edited" "$INSTALL_SETTINGS"
+install_run --os Linux >/dev/null
+assert_eq "merge: puts its own ask back when it was removed" "$(jq -c '["Bash(rm *)"] + .permissions.ask' config/base.json)" \
+    "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+install_run --uninstall >/dev/null
+assert_eq "merge: uninstall removes only its own ask" '["Bash(rm *)"]' "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+# Rules that differ only a little from its own one are counted as other rules, and are kept.
+install_home_reset ask-close
+mkdir -p "$INSTALL_HOME/.claude"
+jq '{permissions: {ask: (.permissions.ask[0] | [sub(" \\*\\)$"; ")"), sub("^Bash\\("; "Bash(sh ")])}}' config/base.json > "$INSTALL_SETTINGS"
+assert_eq "close ask: the rules without the last * and with sh in front" \
+    '["Bash(~/.claude/skills/sandbox-allow/scripts/run-approved.sh)","Bash(sh ~/.claude/skills/sandbox-allow/scripts/run-approved.sh *)"]' \
+    "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+INSTALL_CLOSE_ASK=$(jq -c .permissions.ask "$INSTALL_SETTINGS")
+output=$(install_run --os Linux)
+assert_contains "close ask: warns about both" "$output" "Warning: permissions.ask has 2 other rule(s)."
+assert_eq "close ask: adds its own rule next to them" "$(jq -c --argjson close "$INSTALL_CLOSE_ASK" '$close + .permissions.ask' config/base.json)" \
+    "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+install_run --uninstall >/dev/null
+assert_eq "close ask: uninstall keeps them" "$INSTALL_CLOSE_ASK" "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
+install_home_reset ask-only
+install_run --os Linux >/dev/null
+install_run --uninstall >/dev/null
+assert_eq "uninstall: leaves no ask that this tool created" null "$(jq -c .permissions.ask "$INSTALL_SETTINGS")"
 
 # Stop when values conflict.
 install_home_reset 7

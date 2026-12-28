@@ -801,7 +801,7 @@ refusal_reason() {
     elif [ "$KIND" != exclude ] && { [ "$DENY_RULES" != '[]' ] || [ "$ALLOW_RULES" != '[]' ]; }; then
         printf -- '--deny and --allow can be used only with exclude'
     elif [ "$HAS_ASK" -eq 1 ]; then
-        printf 'Rules that ask for approval are not used. Put operations to block in --deny and operations to run without approval in --allow'
+        printf 'No rule that asks for approval can be added (the only one is for run-approved.sh, in the base settings). Put operations to block in --deny and operations to run without approval in --allow'
     elif [ "$KIND" = exclude ] && [ "$DENY_RULES" = '[]' ]; then
         printf 'For a command that runs outside the sandbox, name the operations to block with --deny'
     elif [ -z "$(sa_trim "$REASON_TEXT")" ]; then

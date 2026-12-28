@@ -445,10 +445,12 @@ notice_mcp_hook() {
     printf 'Note: MCP tools stay blocked until you allow them. See docs/allowance-flow.md, section 7.\n'
 }
 
+# The only rule that asks for approval is the one for run-approved.sh in the base settings. Do not count it.
 warn_ask_rules() {
-    count=$(jq '.permissions.ask // [] | length' "$CURRENT")
+    count=$(jq --slurpfile base "$ROOT_DIR/config/base.json" \
+        '(.permissions.ask // []) - $base[0].permissions.ask | length' "$CURRENT")
     if [ "$count" -gt 0 ]; then
-        printf 'Warning: permissions.ask has %s rule(s). Move each one to allow or deny.\n' "$count"
+        printf 'Warning: permissions.ask has %s other rule(s). Move each one to allow or deny.\n' "$count"
     fi
 }
 

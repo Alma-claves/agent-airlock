@@ -25,11 +25,11 @@
 | 書き込みの `Operation not permitted`（Linux では `Read-only file system`） | 書き込み先が許可の範囲にない | 書き込み先を追加する |
 | 読み取りの `Operation not permitted` | 読み取り先が許可の範囲にない | 読み取り先を追加する |
 | Read ツールの `blockReadsOutsideWorkingDirectories` による拒否 | ファイル操作ツールが作業ディレクトリの外を読もうとした | ディレクトリを追加する |
-| `Denied by PermissionRequest hook` | Claude Code が承認プロンプトを出した操作である。多いのは、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）が、作業ディレクトリの外のパスや実行時に決まるパスを含むときと、シェルの解析で追えない形のコマンドである。サンドボックスの中で動くコマンドは、`permissions.allow` に一致しても承認プロンプトが出る。スキルが同梱するスクリプトは、`sh`・`bash`・`python3` のすぐ後に `~/.claude/skills/<名前>/scripts/` の下のパスを書いた単純なコマンドなら、承認プロンプトのフックが許可する。フックには承認プロンプトの理由が渡らないため、重要なパスの `rm` など、ほかの承認プロンプトも同じ表示になる | コマンドを書き直す。ツールのキャッシュの場所が足りないときは、読み書きの場所を追加する。スキルのスクリプトなら、許可される形で呼び直す。書き直せないときは、利用者が `!` で実行する |
+| `Denied by PermissionRequest hook` | Claude Code が承認プロンプトを出した操作である。多いのは、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）が、作業ディレクトリの外のパスや実行時に決まるパスを含むときと、シェルの解析で追えない形のコマンドである。サンドボックスの中で動くコマンドは、`permissions.allow` に一致しても承認プロンプトが出る。スキルが同梱するスクリプトは、`sh`・`bash`・`python3` のすぐ後に `~/.claude/skills/<名前>/scripts/` の下のパスを書いた単純なコマンドなら、承認プロンプトのフックが許可する。フックには承認プロンプトの理由が渡らないため、重要なパスの `rm` など、ほかの承認プロンプトも同じ表示になる | コマンドを書き直す。ツールのキャッシュの場所が足りないときは、読み書きの場所を追加する。スキルのスクリプトなら、許可される形で呼び直す。書き直せないときは、Claude が `run-approved.sh` で呼び、利用者が承認する。利用者が自分で `!` で実行してもよい |
 | git の `unable to unlink old` | 保護されたパス（`.claude` の設定、スキル、フック、`.mcp.json`、`.git/hooks`、`.git/config`）である | 許可できない。利用者が自分のターミナルで実行する |
 | `x509: OSStatus -26276`、`SSLCertVerificationError('OSStatus -26276')`（macOS） | 証明書の検証に使う `trustd` への問い合わせが拒否されている | Mach のサービスを追加する。検証は切らない |
 | SSH の git、`gh`、`docker` が動かない | サンドボックスの中では動かないツールである | サンドボックスの外で動かすコマンドとして追加する |
-| 「denied by permission rule」 | サンドボックスではなく `permissions.deny` である | 利用者が `!` で実行する |
+| 「denied by permission rule」 | サンドボックスではなく `permissions.deny` である | Claude が `run-approved.sh` で呼び、利用者が承認する。利用者が自分で `!` で実行してもよい |
 | `Sandbox is required but failed to initialize` | サンドボックスを起動できない | 表示された理由を読んで対処する。許可の問題ではない |
 | MCP のツールが失敗する（サーバーに接続できない、認証が切れている（`! Needs authentication`）、MCP のツールの呼び出しが拒否される） | サンドボックスの失敗ではない。MCP サーバーは Claude Code の外で動くか、Claude Code のプロセスが接続する。拒否は、権限のルールか MCP のフック（`mcp-allow-hook.sh`）である | `allowedDomains` を足しても直らない。`/mcp` と、利用者のターミナルの `claude mcp get <名前>` で状態を見る。認証の切れは `/mcp` で認証し直す。フックの拒否は、7 章の手順でツールの許可か拒否を設定する |
 
@@ -88,11 +88,11 @@
 
 | 範囲 | 使うとき | 方法 | 残るもの |
 |---|---|---|---|
-| そのコマンド 1 回 | 1 回だけ使う接続先やパス | 利用者が、そのコマンドを `!` で 1 回実行する | 何も残らない |
+| そのコマンド 1 回 | 1 回だけ使う接続先やパス | Claude がそのコマンドを `run-approved.sh` で 1 回呼び、利用者が承認する。利用者が自分で `!` で実行してもよい | 何も残らない |
 | そのセッション | その日だけ繰り返し使うフォルダ | 利用者が `/add-dir <パス>` を実行する | セッションを終えると消える。`/add-dir` が local settings に保存したときは、`.claude/settings.local.json` に残る |
 | 恒久 | 同じ原因で 2 回以上失敗した、今後も必要である | 5 章の手順 | `~/.claude/settings.json` に残る |
 
-`sandbox.network.strictAllowlist` を有効にしているため、許可の一覧にない接続先は、確認なしで拒否される。auto mode で Claude がコマンドに接続先を付けて一覧の外へ接続する方法も使えない。接続先を一時的に使うときは、利用者が `!` で実行する。
+`sandbox.network.strictAllowlist` を有効にしているため、許可の一覧にない接続先は、確認なしで拒否される。auto mode で Claude がコマンドに接続先を付けて一覧の外へ接続する方法も使えない。接続先を一時的に使うときは、Claude が `run-approved.sh` で呼ぶコマンドを承認する（[アーキテクチャ](architecture.md)の 11 節）か、利用者が自分で `!` で実行する。
 
 承認プロンプトの「Yes, and don't ask again」は使わない。規則が `.claude/settings.local.json` に保存され、設定が複数の場所に分かれる。
 
@@ -100,7 +100,7 @@
 
 ## 5. 恒久の追加の手順
 
-自分のターミナルで実行する。Claude Code のセッションからは設定ファイルに書き込めない。
+自分のターミナルで実行する。Claude Code のセッションからは設定ファイルに書き込めない。利用者が `run-approved.sh` で承認したコマンドからは書き込めるが、Claude は、`allow.sh add` を含めて、設定を変える操作をその方法で呼ばない決まりである（[Claude 向けの規則](rules/sandbox.md)）。
 
 ```bash
 A=~/.claude/skills/sandbox-allow/scripts/allow.sh
@@ -175,7 +175,7 @@ OS のサンドボックスがプロキシ以外への接続を禁止し、プ�
 
 | 対象 | 扱い |
 |---|---|
-| `sandbox.excludedCommands` のコマンド | ファイルと通信の制限なしで動く。操作は `permissions.allow` か `permissions.deny` で定める。`permissions.allow` に一致すれば、作業ディレクトリの外のパスを含んでも承認プロンプトが出ない。サンドボックスの中で動く、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）は、`permissions.allow` に一致しても外のパスで承認プロンプトが出る。読み取りだけのコマンド（`cat`、`ls` など）は、サンドボックスで読める場所なら承認プロンプトなしで通り、読めない場所なら承認プロンプトが出る（2026-11-28 に確かめたのは、除外コマンドが外のパスで承認プロンプトが出ないこと（`git fetch <外のパス>`・`./gradlew -D...=/opt/...`）と、読み取りだけではないコマンドが外のパスで承認プロンプトが出ること（`sh <~/.claude/skills の下のスクリプト>`）の 2 つで、読み取りだけのコマンド（`cat`、`ls`）の扱いは確かめていない） |
+| `sandbox.excludedCommands` のコマンド | ファイルと通信の制限なしで動く。操作は `permissions.allow` か `permissions.deny` で定める（`run-approved.sh` だけは `permissions.ask` に置き、承認プロンプトが出る）。`permissions.allow` に一致すれば、作業ディレクトリの外のパスを含んでも承認プロンプトが出ない。サンドボックスの中で動く、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）は、`permissions.allow` に一致しても外のパスで承認プロンプトが出る。読み取りだけのコマンド（`cat`、`ls` など）は、サンドボックスで読める場所なら承認プロンプトなしで通り、読めない場所なら承認プロンプトが出る（2026-11-28 に確かめたのは、除外コマンドが外のパスで承認プロンプトが出ないこと（`git fetch <外のパス>`・`./gradlew -D...=/opt/...`）と、読み取りだけではないコマンドが外のパスで承認プロンプトが出ること（`sh <~/.claude/skills の下のスクリプト>`）の 2 つで、読み取りだけのコマンド（`cat`、`ls`）の扱いは確かめていない） |
 | Claude のファイル操作ツール | 権限のルールと、`permissions.blockReadsOutsideWorkingDirectories`・`permissions.blockWritesOutsideWorkingDirectories` で制限する |
 | stdio の MCP サーバー | 利用者のマシンで、Claude Code の外のプロセスとして、ファイルと通信の制限なしに動く。導入は、`sandbox.excludedCommands` にコマンドを加えるのと同じ基準で判断する（7 章） |
 | HTTP などの遠隔の MCP サーバー | 利用者のマシンでは何も実行しない。接続するのは Claude Code のプロセスであり、`sandbox.network.allowedDomains` に接続先を加えても、接続は直らない。ツールは、権限のルールと MCP のフック（`mcp-allow-hook.sh`）で許可と拒否を設定し、サーバーの側の設定で狭める（7 章） |
@@ -255,7 +255,7 @@ sh "$A" add mcpdeny mcp__example__create_item --reason "使い道"
 | `mcp__<サーバー>__<ツール>` を allow か deny に置く | この形で許可か拒否を設定する |
 | `mcp__<サーバー>__*` を allow に置く | 原則として使わない。サーバーがあとで足した書き込みのツールも通る。`mcp-allow-hook.sh` はこの形も数えるため、使えるのは、サーバーの側の設定で書き込みのツールを持たないと確かめたサーバー（7.2）に限る |
 | `mcp__<サーバー>__*` を deny に置く | 使わない。deny は allow より先に評価されるため、allow に挙げた読み取りのツールも拒否される |
-| `permissions.ask` に置く | 使わない。承認を挟む設定は置かない（[サンドボックスのルール](sandbox-rules.md)の原則 7） |
+| `permissions.ask` に置く | 使わない。承認を挟む設定は、標準の設定にある `run-approved.sh` の 1 件だけである（[サンドボックスのルール](sandbox-rules.md)の原則 7） |
 | プロジェクトの `.claude/settings.json` の allow に置く | `mcp-allow-hook.sh` は数えないため、呼び出しは拒否される |
 
 チケット管理のサーバーを `redmine` の名前で加え、7.3 と手順 3 の `allow.sh add` を実行したあとの設定の例を示す。ツールの名前はサーバーの実装によって違うため、手順 1 の一覧と照らし合わせてから足す。

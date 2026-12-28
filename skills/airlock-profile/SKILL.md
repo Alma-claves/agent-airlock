@@ -37,10 +37,10 @@ Look up the following in the official documentation, and note the source URL for
 
 ### Start from allowances added one by one
 
-Ask the user to run the following line at the prompt. The settings files cannot be read from inside the sandbox, so Claude does not run it.
+The settings files cannot be read from inside the sandbox, so call the following line, and the user approves it. Before the call, explain it as "Running a command with the approval of the user" in the rules says. Get the value of `--sha256` with `shasum -a 256 ~/.claude/skills/airlock-profile/scripts/profile.sh` (`sha256sum` on Linux). The user can also run the part after `--` themselves with `!`.
 
 ```
-! sh ~/.claude/skills/airlock-profile/scripts/profile.sh candidates
+~/.claude/skills/sandbox-allow/scripts/run-approved.sh --what 'Show the allowances added one by one' --impact 'Changes nothing. The values in the settings appear in the conversation' --sha256 <value> -- sh ~/.claude/skills/airlock-profile/scripts/profile.sh candidates
 ```
 
 The output is the values that are in the user's settings but not in the manifest of `install.sh`, in the form of a profile. `skipped` is the number of values of kinds that cannot go in a profile, such as MCP allowances and additional directories. Ask the user which of these to combine.
@@ -49,10 +49,10 @@ The combined values were already in the user's settings, so they remain the user
 
 ### Edit the user's own profile
 
-Ask the user to run the following line at the prompt to get the current content. Replace `rust` with the name of the profile to edit.
+Call the following line in the same way to get the current content. Replace `rust` with the name of the profile to edit.
 
 ```
-! sh ~/.claude/skills/airlock-profile/scripts/profile.sh show rust
+~/.claude/skills/sandbox-allow/scripts/run-approved.sh --what 'Show the profile rust' --impact 'Changes nothing. The content of the profile appears in the conversation' --sha256 <value> -- sh ~/.claude/skills/airlock-profile/scripts/profile.sh show rust
 ```
 
 To edit a bundled profile, read `config/profiles/<name>.json`.

@@ -55,7 +55,7 @@ git push -u origin HEAD
 gh pr create --base develop --title "<type>: <what changes>" --body-file <path>
 ```
 
-The base settings of this tool deny `git push` and `gh pr create` for Claude. Claude pushes the branch with `publish.sh push` and opens the PR with `publish.sh pr` of the `sandbox-allow` skill, which check the repository first ([Rules for Claude](../rules/sandbox.md)). When the script refuses, the user runs the commands above.
+The base settings of this tool deny `git push` and `gh pr create` for Claude. Claude pushes the branch with `publish.sh push` and opens the PR with `publish.sh pr` of the `sandbox-allow` skill, which check the repository first ([Rules for Claude](../rules/sandbox.md)). When the script refuses, Claude goes on by the reason as those rules say: it fixes the body file, or calls the command through `run-approved.sh` and the user approves it. The user can also run the commands above.
 
 ## 4. After opening a PR
 

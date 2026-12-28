@@ -1,6 +1,6 @@
 # Check skills/sandbox-allow/scripts/deny-prompt-hook.sh and its registration. Loaded by tests/run.sh.
 
-PROMPT_HOOK=skills/sandbox-allow/scripts/deny-prompt-hook.sh
+. ./tests/prompt_lib.sh
 
 prompt_run() {
     printf '%s' "$1" | "$TEST_SHELL" "$PROMPT_HOOK"
@@ -16,15 +16,16 @@ assert_eq "prompt hook: returns the event name" PermissionRequest "$(printf '%s'
 assert_eq "prompt hook: denies a Bash prompt in auto mode" deny "$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.behavior)"
 
 message=$(printf '%s' "$output" | jq -r .hookSpecificOutput.decision.message)
-assert_eq "prompt hook: makes the denial message a short fixed message" "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or give the user one line to run with !." "$message"
+assert_eq "prompt hook: makes the denial message a short fixed message" "Denied instead of showing an approval prompt. Rewrite the command as described in the rules under \"Commands that are denied\", or ask the user to approve it through run-approved.sh." "$message"
 assert_contains "prompt hook: shows the section of the rules" "$message" "under \"Commands that are denied\""
-assert_contains "prompt hook: tells the user to run the command" "$message" "one line to run with !"
+assert_contains "prompt hook: points to run-approved.sh" "$message" "approve it through run-approved.sh"
 assert_not_contains "prompt hook: does not check without suggestions" "$message" "were judged"
 assert_contains "rules: the section that the denial message shows exists" "$(cat rules/sandbox.md)" "### Commands that are denied"
 fallback=$(sed -n "s/^FALLBACK_DENY='\(.*\)'\$/\1/p" "$PROMPT_HOOK")
 assert_eq "prompt hook: the fixed message also denies" deny "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.behavior)"
 assert_contains "prompt hook: the fixed message also shows the section of the rules" "$(printf '%s' "$fallback" | jq -r .hookSpecificOutput.decision.message)" "under \"Commands that are denied\""
 assert_contains "prompt hook: the fixed message shows that the message could not be built" "$fallback" "could not be built"
+assert_contains "prompt hook: the fixed message also points to run-approved.sh" "$fallback" "approve it through run-approved.sh"
 
 for mode in default acceptEdits plan dontAsk bypassPermissions; do
     assert_empty "prompt hook: does nothing in $mode" "$(prompt_run "$(prompt_request "$mode")")"
@@ -79,48 +80,6 @@ assert_contains "hook: shows the guidance even without lib.sh" "$context" "sandb
 rm -rf "$LONE_DIR"
 
 # Allow only simple calls of scripts bundled with a skill.
-SKILL_HOME=$(mktemp -d "${TMPDIR:-/tmp}/skill-home.XXXXXX")
-SKILL_HOME=$(CDPATH='' cd -P -- "$SKILL_HOME" && pwd -P)
-mkdir -p "$SKILL_HOME/.claude/skills/demo/scripts/sub" "$SKILL_HOME/work/sub" "$SKILL_HOME/elsewhere/scripts" \
-    "$SKILL_HOME/managed/managed-settings.d"
-: > "$SKILL_HOME/.claude/skills/demo/scripts/run.sh"
-: > "$SKILL_HOME/.claude/skills/demo/scripts/sub/tool.py"
-: > "$SKILL_HOME/elsewhere/scripts/run.sh"
-ln -s "$SKILL_HOME/elsewhere" "$SKILL_HOME/.claude/skills/linked"
-# The rules that deny writes to ~/.claude/skills (one of the conditions to allow). Settings written to the user
-# settings always get them when they can be added without breaking the form (SKILL_DENY_MERGE). This is so that
-# each test is denied only for the reason it checks. The rules in the managed settings for tests
-# (SANDBOX_ALLOW_EXTRA_MANAGED_DIR) do not count for the condition, so they are not put there.
-SKILL_DENY='{"sandbox":{"filesystem":{"denyWrite":["~/.claude/skills"]}},"permissions":{"deny":["Edit(~/.claude/skills/**)"]}}'
-SKILL_DENY_MERGE='
-  if type == "object" and ((.sandbox // {}) | type == "object") and ((.sandbox.filesystem // {}) | type == "object")
-     and ((.permissions // {}) | type == "object") and ((.sandbox.filesystem.denyWrite // []) | type == "array")
-     and ((.permissions.deny // []) | type == "array")
-  then .sandbox.filesystem.denyWrite += ["~/.claude/skills"] | .permissions.deny += ["Edit(~/.claude/skills/**)"]
-  else . end'
-# Add the deny rules to the settings in argument 1 and write the result to the file in argument 2. If the settings
-# cannot be read as JSON, write them as they are.
-skill_write_with_deny() {
-    printf '%s\n' "$1" | jq -c "$SKILL_DENY_MERGE" > "$2" 2>/dev/null || printf '%s\n' "$1" > "$2"
-}
-SKILL_OK='{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"excludedCommands":["gh pr view *"]}}'
-skill_settings() {
-    skill_write_with_deny "$1" "$SKILL_HOME/.claude/settings.json"
-}
-# Argument 1 is the command, argument 2 is the cwd, argument 3 is the project root, and argument 4 is HOME.
-# SKILL_EXTRA is added to tool_input.
-SKILL_EXTRA='{}'
-skill_request() {
-    jq -cn --arg command "$1" --arg cwd "${2-$SKILL_HOME/work}" --argjson extra "$SKILL_EXTRA" \
-        '{tool_name: "Bash", permission_mode: "auto", cwd: $cwd, tool_input: ({command: $command} + $extra)}'
-}
-skill_behavior() {
-    skill_request "$@" | HOME=${4:-$SKILL_HOME} CLAUDE_PROJECT_DIR=${3-$SKILL_HOME/work} \
-        SANDBOX_ALLOW_EXTRA_MANAGED_DIR=$SKILL_HOME/managed "$TEST_SHELL" "$PROMPT_HOOK" \
-        | jq -r .hookSpecificOutput.decision.behavior
-}
-SKILL_SCRIPT="$SKILL_HOME/.claude/skills/demo/scripts/run.sh"
-skill_settings "$SKILL_OK"
 
 while IFS='|' read -r label command; do
     [ -n "$label" ] || continue
@@ -158,6 +117,14 @@ missing file|sh ~/.claude/skills/demo/scripts/missing.sh
 folder|sh ~/.claude/skills/demo/scripts/sub
 symlink|sh ~/.claude/skills/linked/scripts/run.sh
 quoted path|sh '~/.claude/skills/demo/scripts/run.sh'
+LIST
+
+# Each character alone, so that no other character of the command causes the denial.
+while IFS= read -r character; do
+    assert_eq "prompt hook: denies even a skill script [only $character]" deny \
+        "$(skill_behavior "sh ~/.claude/skills/demo/scripts/run.sh a${character}b")"
+done <<LIST
+$PROMPT_DENIED_CHARACTERS
 LIST
 
 newline_command=$(printf 'sh ~/.claude/skills/demo/scripts/run.sh\nrm -rf ~')
@@ -446,6 +413,8 @@ if [ "$(id -u)" != 0 ]; then
         assert_eq "prompt hook: denies when the permissions of managed-settings.d are $mode" deny "$(skill_behavior "sh $SKILL_SCRIPT")"
         chmod 755 "$SKILL_HOME/managed/managed-settings.d"
     done
+else
+    echo "skipped as root: prompt hook: permissions of managed-settings.d"
 fi
 rm -f "$SKILL_HOME/managed/managed-settings.d/40-ok.json"
 rmdir "$SKILL_HOME/managed/managed-settings.d"
@@ -609,6 +578,8 @@ if [ "$(id -u)" != 0 ]; then
     assert_eq "prompt hook: location of the interpreter [a directory that cannot be searched comes after the place where sh is found]" allow \
         "$(skill_path_behavior "${SYSTEM_SH%/*}:$SKILL_HOME/no-sh:$PATH" "sh $SKILL_SCRIPT")"
     chmod 755 "$SKILL_HOME/no-sh"
+else
+    echo "skipped as root: prompt hook: a directory in PATH that cannot be searched"
 fi
 # python3 and bash are found in the same way.
 mkdir -p "$SKILL_HOME/work/py-bin"

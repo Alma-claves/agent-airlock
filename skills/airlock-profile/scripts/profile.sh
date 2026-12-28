@@ -22,8 +22,9 @@
 #   --yes       Needed when there are values that need confirmation (confirm)
 #   --home      The home directory. The default is $HOME
 #
-# save, show, and candidates use locations that cannot be read from inside the sandbox, so the user runs them in their
-# own terminal or with !. Claude runs only check (Principle 2 in docs/architecture.md).
+# save, show, and candidates use locations that cannot be read from inside the sandbox. The user runs save in their own
+# terminal. Claude calls show and candidates through run-approved.sh of the sandbox-allow skill, and the user approves
+# them. Inside the sandbox, Claude runs only check (Principle 2 in docs/architecture.md).
 #
 # Environment variables:
 #   SA_SHELL    The shell that runs allow.sh. Only /bin/sh or /bin/dash is accepted. The default is /bin/sh
@@ -377,9 +378,9 @@ CANDIDATES_FILTER='
 run_candidates() {
     settings="$HOME_DIR/.claude/settings.json"
     manifest="$HOME_DIR/.claude/agent-airlock.manifest.json"
-    cat "$settings" > "$WORK_DIR/settings" 2>/dev/null || sa_die "cannot read $settings. Run this in your own terminal or with !"
+    cat "$settings" > "$WORK_DIR/settings" 2>/dev/null || sa_die "cannot read $settings. Run this through run-approved.sh or in your own terminal"
     if [ -e "$manifest" ]; then
-        cat "$manifest" > "$WORK_DIR/manifest" 2>/dev/null || sa_die "cannot read $manifest. Run this in your own terminal or with !"
+        cat "$manifest" > "$WORK_DIR/manifest" 2>/dev/null || sa_die "cannot read $manifest. Run this through run-approved.sh or in your own terminal"
     else
         printf 'null\n' > "$WORK_DIR/manifest"
         sa_out notice "there is no manifest, so values added by install.sh are included" >&2
