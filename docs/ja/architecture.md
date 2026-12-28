@@ -309,7 +309,7 @@
 | # | 分類 | 構成要素 | 導入先 | 役割 |
 |---|---|---|---|---|
 | 85 | スキル | `skills/airlock-profile/SKILL.md` | `~/.claude/skills/airlock-profile/` | Claude が、ツールの公式の文書か、個別に追加した許可から案を作り、検査し、利用者が実行するコマンドを渡す手順 |
-| 86 | スキル | `skills/airlock-profile/scripts/profile.sh` | 85 と同じ | 検査（`check`）、保存（`save`）、表示（`show`）、個別に追加した許可の取り出し（`candidates`）。値の判定には 4 の `check` を使う。Claude が実行するのは `check` だけである |
+| 86 | スキル | `skills/airlock-profile/scripts/profile.sh` | 85 と同じ | 検査（`check`）、保存（`save`）、表示（`show`）、個別に追加した許可の取り出し（`candidates`）。値の判定には 4 の `check` を使う。サンドボックスの中で Claude が実行するのは `check` だけである。`show` と `candidates` は `run-approved.sh` で呼び、利用者が承認する |
 | 87 | 設定 | `~/.claude/agent-airlock/profiles/<名前>.json` | 利用者が 86 の `save` で置く | 自作のプロファイル。`install.sh` が、2 と同じく標準の設定に重ねる |
 | 88 | テスト | `tests/test_profile.sh` | 導入しない | 検査で断る値と形、検査値と `--yes` がないと保存しないこと、台帳にない値だけを取り出すこと、同梱のプロファイルがすべて検査を通ること、自作のプロファイルの導入・除去・名前の衝突、85 と 86 の配置と解除、`SKILL.md` の段階とコマンドの形 |
 

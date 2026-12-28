@@ -119,7 +119,7 @@ MCP tools run outside the OS sandbox. The tools of a remote server can change th
 
 ## When you ask the user to run a command
 
-Ask the user to run a command themselves (`! <command>`, or in their own terminal) only when `run-approved.sh` cannot run it: a command that needs interactive input, a command that is defined to be run in the terminal of the user (an operation that changes the limits on you, as the section above says, and what the tables above leave to their own terminal, such as installing tools), or an environment where `run-approved.sh` is not installed yet. `!` does not work from Remote Control. When you ask, do the following.
+Ask the user to run a command themselves (`! <command>`, or in their own terminal) only when `run-approved.sh` cannot run it: a command that needs interactive input, a command that is defined to be run in the terminal of the user (an operation that changes the limits on you, as "Running a command with the approval of the user" says, and what the tables above leave to their own terminal, such as installing tools), or an environment where `run-approved.sh` is not installed yet. `!` does not work from Remote Control. When you ask, do the following.
 
 - Write absolute paths, and write git as `git -C <absolute path>`. `!` runs in the current directory of Claude's shell.
 - Make it one line. When several steps are needed, make a short script, ask for `! sh <script>`, and delete the script afterward.

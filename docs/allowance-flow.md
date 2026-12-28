@@ -98,7 +98,7 @@ Commands inside the sandbox can also write to a directory added with `/add-dir`.
 
 ## 5. Add a permanent allowance
 
-Run these in your own terminal. The settings file cannot be written from a Claude Code session. A command you approve through `run-approved.sh` could write it, but as a rule Claude does not call any operation that changes the settings that way, including `allow.sh add` ([Rules for Claude](../rules/sandbox.md)).
+Run these in your own terminal. The settings file cannot be written from a Claude Code session. A command you approve through `run-approved.sh` could write it, but the rules forbid Claude to call any operation that changes the settings that way, including `allow.sh add` ([Rules for Claude](../rules/sandbox.md)).
 
 ```bash
 A=~/.claude/skills/sandbox-allow/scripts/allow.sh

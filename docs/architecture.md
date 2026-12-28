@@ -307,7 +307,7 @@ The steps and what the check requires are defined in section 8 of [Allowance flo
 | # | Category | Component | Installed to | Role |
 |---|---|---|---|---|
 | 85 | Skill | `skills/airlock-profile/SKILL.md` | `~/.claude/skills/airlock-profile/` | The steps in which Claude makes a draft from the official documentation of a tool or from the allowances added one by one, checks it, and gives the user the commands to run |
-| 86 | Skill | `skills/airlock-profile/scripts/profile.sh` | Same as 85 | Checks (`check`), saves (`save`), shows (`show`), and extracts the allowances added one by one (`candidates`). It checks values with the `check` of 4. Claude runs only `check` |
+| 86 | Skill | `skills/airlock-profile/scripts/profile.sh` | Same as 85 | Checks (`check`), saves (`save`), shows (`show`), and extracts the allowances added one by one (`candidates`). It checks values with the `check` of 4. Inside the sandbox, Claude runs only `check`. It calls `show` and `candidates` through `run-approved.sh`, and the user approves them |
 | 87 | Settings | `~/.claude/agent-airlock/profiles/<name>.json` | Placed by the user with the `save` of 86 | User-made profiles. `install.sh` merges them into the base settings in the same way as 2 |
 | 88 | Tests | `tests/test_profile.sh` | Not installed | The values and forms that the check refuses, that nothing is saved without the checksum and `--yes`, that only values not in the manifest are extracted, that all the bundled profiles pass the check, installing and removing user-made profiles and name conflicts, the placement and uninstallation of 85 and 86, and the stages and the form of the commands in `SKILL.md` |
 
