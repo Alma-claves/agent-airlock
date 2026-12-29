@@ -100,7 +100,7 @@ When the script prints `result: refused`, do not work around it. Tell the user t
 
 ## Operations the session cannot run
 
-Permission rules may forbid operations that lose work and operations that publish (push, rewriting history, creating or merging a PR, starting containers, and so on). Such a denial is not a sandbox failure. It shows that the operation is for the user to decide. Do not work around it by putting `-C` first, using another remote, making it a script, or using another tool. Finish the other work, and then call the operation through `run-approved.sh` (the next section), where the user approves or denies it. Neither that nor pushing the current branch and opening a PR with `publish.sh` (the section above) is a workaround.
+Permission rules may forbid operations that lose work and operations that publish (push, rewriting history, creating or merging a PR, starting containers, and so on). Such a denial is not a sandbox failure. It shows that the operation is for the user to decide. Do not work around it by putting `-C` first, using another remote, making it a script, or using another tool. Finish the other work, and then call the operation through `run-approved.sh` (the next section), where the user approves or denies it. Neither that nor pushing the current branch and opening a PR with `publish.sh` (the section above) is a workaround. Writing the denied command unchanged to a script file is not one either, when the call of `run-approved.sh` needs a file.
 
 ## Running a command with the approval of the user
 
