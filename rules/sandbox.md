@@ -58,9 +58,9 @@ Do not run the denied operation again with another tool, in another form, as a s
 
 1. When the work does not need the operation, drop it and go on with the other work.
 2. When the operation changes the limits on you, do not call it through `run-approved.sh`. The user runs it in their own terminal ("Running a command with the approval of the user").
-3. For any other operation, explain that the auto mode classifier denied it, what the command does, and its impact, and call it through `run-approved.sh`. The user decides in the approval prompt.
+3. For any other operation, explain that the auto mode classifier denied it, what the command does, and its impact, and call it through `run-approved.sh`. The user decides in the approval prompt. When the command needs a script file for that call (several steps, a pipe, or a character that the hook denies), write the denied command unchanged to the file and pass the file. This is not running it again in another way.
 
-When that call is denied too, or `run-approved.sh` cannot be used, tell the user which operation was denied and the reason that was shown, and do not do the operation.
+When that call is denied too, or `run-approved.sh` cannot be used, tell the user which operation was denied and the reason that was shown, and do not do the operation. In neither case ask the user to run it with `!`.
 
 Use `run-approved.sh` this way only when what was denied is a Bash command. When another tool was denied (Edit, Write, WebFetch, an MCP tool, and so on), do not replace it with a Bash command that does the same thing. Tell the user the operation and the reason, and do not do it. In either case, go on with the work that does not depend on the denied operation.
 
@@ -148,7 +148,7 @@ MCP tools run outside the OS sandbox. The tools of a remote server can change th
 
 ## When you ask the user to run a command
 
-Ask the user to run a command themselves (`! <command>`, or in their own terminal) only when `run-approved.sh` cannot run it: a command that needs interactive input, a command that is defined to be run in the terminal of the user (an operation that changes the limits on you, as "Running a command with the approval of the user" says, and what the tables above leave to their own terminal, such as installing tools), or an environment where `run-approved.sh` is not installed yet. `!` does not work from Remote Control. When you ask, do the following.
+Ask the user to run a command themselves (`! <command>`, or in their own terminal) only when `run-approved.sh` cannot run it: a command that needs interactive input, a command that is defined to be run in the terminal of the user (an operation that changes the limits on you, as "Running a command with the approval of the user" says, and what the tables above leave to their own terminal, such as installing tools), or an environment where `run-approved.sh` is not installed yet. Do not ask this for a command that the auto mode classifier denied, unless it changes the limits on you ("When the classifier denied a command"). `!` does not work from Remote Control. When you ask, do the following.
 
 - Write absolute paths, and write git as `git -C <absolute path>`. `!` runs in the current directory of Claude's shell.
 - Make it one line. When several steps are needed, make a short script, ask for `! sh <script>`, and delete the script afterward.

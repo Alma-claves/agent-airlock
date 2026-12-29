@@ -83,7 +83,7 @@ Choose from the narrowest scope.
 - When the command runs a file (`sh x.sh`, `./gradlew`), pass its SHA-256 in `--sha256`. Get it with `shasum -a 256 <file>` or `sha256sum <file>`. Write the path of the script right after the interpreter. When the command names no file, do not add it.
 - For several steps or a pipe, and when an argument contains a character that the hook denies (`*`, `$`, `;`, and so on, also inside quotes), write a script file in the working directory or under `$TMPDIR`, and pass its absolute path as the file to run.
 - When the user denies it, do not repeat the same call, and do not try to run it in another way.
-- Ask the user to run a line with `!` only when `run-approved.sh` cannot run it: interactive input, a command that is defined to be run in the terminal of the user (such as `allow.sh add`), or an environment where `run-approved.sh` is not installed yet.
+- Ask the user to run a line with `!` only when `run-approved.sh` cannot run it: interactive input, a command that is defined to be run in the terminal of the user (such as `allow.sh add`), or an environment where `run-approved.sh` is not installed yet. Do not ask this for a command that the auto mode classifier denied, unless it changes the limits on you.
 
 ## Step 4: Hand it to the user
 
