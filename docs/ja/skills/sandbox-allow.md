@@ -1,6 +1,6 @@
 ---
 name: sandbox-allow
-description: このセッションのコマンドが Claude Code の Bash サンドボックスで失敗したとき（プロキシによる接続先の拒否、403、`blocked-by-allowlist`、`<sandbox_violations>`、読み書きの `Operation not permitted`、`Read-only file system`、git の `unable to unlink old`、サンドボックスの中で動かないツール）に、原因を特定し、同梱の `allow.sh check` で許可してよいかを判定して、最も狭い範囲を提案する。恒久の許可は、利用者が自分のターミナルで実行する `allow.sh add` のコマンドを 1 行で渡す。設定ファイルの書き込みと `add` の実行は行わず、権限を自分で広げない。「サンドボックスで止まった」「許可を追加したい」「この接続先を許可して」「Operation not permitted が出る」「allowedDomains に追加して」「sandbox blocked this」「allow this host」のようなときと、sandbox-allow のフックの出力が表示されたとき、auto mode で Bash のコマンドが `Denied by PermissionRequest hook` で拒否されたときに使う。それ以外の権限の承認プロンプト、`permissions.deny` による拒否、サンドボックスが起動しないときには使わない。
+description: このセッションのコマンドが Claude Code の Bash サンドボックスで失敗したとき（プロキシによる接続先の拒否、403、`blocked-by-allowlist`、`<sandbox_violations>`、読み書きの `Operation not permitted`、`Read-only file system`、git の `unable to unlink old`、サンドボックスの中で動かないツール）に、原因を特定し、同梱の `allow.sh check` で許可してよいかを判定して、最も狭い範囲を提案する。恒久の許可は、利用者が自分のターミナルで実行する `allow.sh add` のコマンドを 1 行で渡す。設定ファイルの書き込みと `add` の実行は行わず、権限を自分で広げない。「サンドボックスで止まった」「許可を追加したい」「この接続先を許可して」「Operation not permitted が出る」「allowedDomains に追加して」「sandbox blocked this」「allow this host」のようなときと、sandbox-allow のフックの出力が表示されたとき、auto mode で Bash のコマンドが `Denied by PermissionRequest hook` か auto mode の分類器に拒否されたときに使う。それ以外の権限の承認プロンプト、`permissions.deny` による拒否、サンドボックスが起動しないときには使わない。
 argument-hint: "[失敗したコマンドかエラーの文]  (省略時: 直前に失敗したコマンド)"
 ---
 
@@ -19,7 +19,7 @@ argument-hint: "[失敗したコマンドかエラーの文]  (省略時: 直前
 
 失敗したコマンドとその出力（引数か、直前に失敗した Bash の呼び出し）を見る。フックの出力は手がかりであり、証拠ではない。
 
-最初にコマンドの形を見る。`&&`、`;`、`|`、`||`、`2>&1` などのリダイレクト、`$(...)` を含むコマンドや、`cd …` で始まるコマンドは、最初のコマンドが `sandbox.excludedCommands` に一致していてもサンドボックスの中で動く。そのようなコマンドが、通常は除外されるツール（`gh`、`docker`、`git fetch`、`git push`、`./gradlew` などのビルドラッパー）で始まっているときは、前後に何も付けない単独のコマンドとして 1 回実行し直す。出力は、ツールのオプション（`gh … --json --jq`）で絞るか、`run_in_background` で実行して別のコマンドで出力ファイルを読む。単独のコマンドでも失敗したときだけ、次の表に進む。
+auto mode の分類器がコマンドを拒否したとき（`denied by the Claude Code auto mode classifier`）は、どの形でも実行し直さず、次の表のその行に進む。それ以外のときは、最初にコマンドの形を見る。`&&`、`;`、`|`、`||`、`2>&1` などのリダイレクト、`$(...)` を含むコマンドや、`cd …` で始まるコマンドは、最初のコマンドが `sandbox.excludedCommands` に一致していてもサンドボックスの中で動く。そのようなコマンドが、通常は除外されるツール（`gh`、`docker`、`git fetch`、`git push`、`./gradlew` などのビルドラッパー）で始まっているときは、前後に何も付けない単独のコマンドとして 1 回実行し直す。出力は、ツールのオプション（`gh … --json --jq`）で絞るか、`run_in_background` で実行して別のコマンドで出力ファイルを読む。単独のコマンドでも失敗したときだけ、次の表に進む。
 
 | 出力に見えるもの | 原因 | `allow.sh` の種類 |
 |---|---|---|
@@ -27,7 +27,8 @@ argument-hint: "[失敗したコマンドかエラーの文]  (省略時: 直前
 | 書き込みの `Operation not permitted`、`Read-only file system` | 書き込み先が、作業ディレクトリ、`$TMPDIR`、追加したディレクトリ、`sandbox.filesystem.allowWrite` のどれでもない | `write` |
 | 読み取りの `Operation not permitted` | 読み取り先がホームの下で、作業ディレクトリの外にある | `read` |
 | Read ツールの「blockReadsOutsideWorkingDirectories」による拒否 | ファイル操作ツールは作業ディレクトリに制限されている | `dir`（コマンドだけが読むなら `read` を優先する） |
-| `Denied by PermissionRequest hook` | Claude Code が承認プロンプトを出した操作である。多いのは、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）が、作業ディレクトリの外のパスや実行時に決まるパスを含むときと、シェルの解析で追えない形のコマンドである。サンドボックスの中で動くコマンドは、`permissions.allow` に一致しても承認プロンプトが出る。スキルが同梱するスクリプトは、`sh`・`bash`・`python3` のすぐ後に `~/.claude/skills/<名前>/scripts/` の下のパスを書いた単純なコマンドなら承認プロンプトのフックが許可する。それ以外の形（パイプ、リダイレクト、`$`、`*`、オプションを先に置く、ほかのインタープリタ）と、サンドボックスの外で動かす呼び出しは拒否される。設定が許可の条件を満たさないとき（`allowUnsandboxedCommands` が `false` でない、スキルのディレクトリに書き込める、`~/.claude/skills` への書き込みを拒否する規則がない、インタープリタが書き換えられる場所にある、など）は、形が正しくても拒否される。重要なパスの `rm` など、ほかの承認プロンプトも同じ表示になる。フックが提案のディレクトリを判定していれば、拒否の文に結果がある | なし。コマンドを書き直す。ツールのキャッシュの場所が足りないときは `read`・`write`。スキルのスクリプトなら、許可される形で呼び直す。書き直せないときと、許可される形でも拒否されたときは、同じ呼び出しを繰り返さず、そのコマンドを `run-approved.sh` で呼ぶ |
+| `Denied by PermissionRequest hook` | Claude Code が承認プロンプトを出すはずの操作を、承認プロンプトのフックが拒否した。多いのは、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）が、作業ディレクトリの外のパスや実行時に決まるパスを含むときと、シェルの解析で追えない形のコマンドである。そのようなコマンドに承認プロンプトが出るときは、サンドボックスの中で動き、`permissions.allow` に一致していても出る。スキルが同梱するスクリプトは、`sh`・`bash`・`python3` のすぐ後に `~/.claude/skills/<名前>/scripts/` の下のパスを書いた単純なコマンドなら承認プロンプトのフックが許可する。それ以外の形（パイプ、リダイレクト、`$`、`*`、オプションを先に置く、ほかのインタープリタ）と、サンドボックスの外で動かす呼び出しは拒否される。設定が許可の条件を満たさないとき（`allowUnsandboxedCommands` が `false` でない、スキルのディレクトリに書き込める、`~/.claude/skills` への書き込みを拒否する規則がない、インタープリタが書き換えられる場所にある、など）は、形が正しくても拒否される。重要なパスの `rm` など、ほかの承認プロンプトも同じ表示になる。フックが提案のディレクトリを判定していれば、拒否の文に結果がある | なし。コマンドを書き直す。ツールのキャッシュの場所が足りないときは `read`・`write`。スキルのスクリプトなら、許可される形で呼び直す。書き直せないときと、許可される形でも拒否されたときは、同じ呼び出しを繰り返さず、そのコマンドを `run-approved.sh` で呼ぶ |
+| `denied by the Claude Code auto mode classifier`（`[No rule named]` のように、理由が付かないことがある） | auto mode の分類器がコマンドを判定して拒否した。サンドボックスの失敗ではない | なし。コマンドを書き直さず、別の方法で実行し直さない。ルール（`rules/sandbox.md`）の「拒否される形のコマンド」の「分類器が拒否したとき」に従う |
 | git の `unable to unlink old` | 保護されたパス（`.claude` の設定、スキル、フック、`.mcp.json`、`.git/hooks`、`.git/config`） | なし。許可できない（Step 4 の拒否の手順） |
 | Go の `x509: OSStatus -26276`、pip の `SSLCertVerificationError('OSStatus -26276')` など、プロキシの拒否ではない TLS の失敗（macOS） | macOS の証明書の検証は `trustd` に問い合わせるが、サンドボックスが問い合わせを拒否している | `machlookup`（`com.apple.trustd.agent`）。macOS の導入では標準で入るため、`present` が `yes` なら別の原因である。検証を切る方法（`GOSUMDB=off`、`--trusted-host` など）は勧めない |
 | SSH の git、`gh`、`docker` が動かない | サンドボックスの中では動かないツールである | `exclude`（書き込みや公開の操作を `--deny` に、読み取りの操作を `--allow` に指定する） |
@@ -39,13 +40,13 @@ argument-hint: "[失敗したコマンドかエラーの文]  (省略時: 直前
 
 ## Step 2: 判定する
 
-フックの出力に `allow.sh check` の判定があり、その値と種類を Step 1 で選んだものと同じとしたときは、その判定を使う。どちらの値も出力から取ったものであるため、この一致は値が正しいことの確認にはならない。値は Step 4 で照らし合わせる。フックはサンドボックスの外で判定するため、`present` も設定ファイルを読んだ結果である。値か種類を変えたとき（パスをキャッシュのフォルダにした、など）と、フックの出力に判定がないときは、次のコマンドをこのとおりの形で実行する。auto mode では、承認プロンプトのフックが、この形のスキルのスクリプトの呼び出しだけを許可する。パイプや `2>&1` を付けたり、別のインタープリタで呼んだりすると拒否される。
+フックの出力に `allow.sh check` の判定があり、その値と種類を Step 1 で選んだものと同じとしたときは、その判定を使う。どちらの値も出力から取ったものであるため、この一致は値が正しいことの確認にはならない。値は Step 4 で照らし合わせる。フックはサンドボックスの外で判定するため、`present` も設定ファイルを読んだ結果である。値か種類を変えたとき（パスをキャッシュのフォルダにした、など）と、フックの出力に判定がないときは、次のコマンドをこのとおりの形で実行する。auto mode で承認プロンプトが出たとき、承認プロンプトのフックは、この形のスキルのスクリプトの呼び出しだけを許可する。パイプや `2>&1` を付けたり、別のインタープリタで呼んだりすると、フックが拒否する。
 
 ```bash
 sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check <種類> <値>
 ```
 
-スクリプトのパスは `~/.claude/skills/sandbox-allow/scripts/` から書く。変数（`${CLAUDE_SKILL_DIR}` など）を使うと、`$` と `{}` を含むため拒否される。値に `*`、`?`、`[`、`]`、`$`、`{`、`}` などを含むとき（`*.example.com` など）も、承認プロンプトのフックが拒否する。そのときは、次の 1 行を Write の道具で `$TMPDIR` の下のスクリプトのファイルに書き、そのファイルを `run-approved.sh` で呼ぶ。
+スクリプトのパスは `~/.claude/skills/sandbox-allow/scripts/` から書く。変数（`${CLAUDE_SKILL_DIR}` など）を使うと、`$` と `{}` を含むため、承認プロンプトが出たときに承認プロンプトのフックが拒否する。値に `*`、`?`、`[`、`]`、`$`、`{`、`}` などを含むとき（`*.example.com` など）も、同じように拒否する。そのときは、次の 1 行を Write の道具で `$TMPDIR` の下のスクリプトのファイルに書き、そのファイルを `run-approved.sh` で呼ぶ。
 
 ```bash
 sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check domain '*.example.com'
@@ -62,7 +63,7 @@ sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check domain '*.example.com'
 
 ## Step 3: 範囲を選ぶ
 
-利用者に渡す前に、サンドボックスの中で自分で続けられる作業を確かめる。利用者に頼むのは、許可の書き込みと、サンドボックスの中で実行できないと確かめたコマンドと、`permissions.deny` が拒否するコマンドの承認だけである。
+利用者に渡す前に、サンドボックスの中で自分で続けられる作業を確かめる。利用者に頼むのは、許可の書き込みと、サンドボックスの中で実行できないと確かめたコマンド、`permissions.deny` が拒否するコマンド、auto mode の分類器に拒否され、作業に必要なコマンドの承認だけである。
 
 最も狭い範囲から選ぶ。
 
@@ -84,7 +85,7 @@ sh ~/.claude/skills/sandbox-allow/scripts/allow.sh check domain '*.example.com'
 - コマンドがファイルを動かすとき（`sh x.sh`、`./gradlew`）は、その SHA-256 を `--sha256` で渡す。値は `shasum -a 256 <ファイル>` か `sha256sum <ファイル>` で求める。スクリプトのパスは、インタープリターのすぐ後に書く。ファイルを指さないコマンドには付けない。
 - 複数の手順やパイプが要るときと、フックが拒否する文字（`*`、`$`、`;` など。引用符の中も含む）を引数に含むときは、作業ディレクトリか `$TMPDIR` の下にスクリプトのファイルを書き、動かすファイルとして絶対パスで渡す。
 - 利用者が拒否したら、同じ呼び出しを繰り返さず、別の方法で実行しようともしない。
-- 利用者に `!` での実行を頼むのは、`run-approved.sh` で実行できないときだけにする。対話の入力が要るとき、利用者のターミナルで実行すると決めてあるとき（`allow.sh add` など）、`run-approved.sh` がまだ入っていない環境のときである。
+- 利用者に `!` での実行を頼むのは、`run-approved.sh` で実行できないときだけにする。対話の入力が要るとき、利用者のターミナルで実行すると決めてあるとき（`allow.sh add` など）、`run-approved.sh` がまだ入っていない環境のときである。auto mode の分類器が拒否したコマンドは、Claude への制限を変える操作でない限り、頼まない。
 
 ## Step 4: 利用者に渡す
 
@@ -117,7 +118,7 @@ sh ~/.claude/skills/sandbox-allow/scripts/allow.sh add domain downloads.example.
 
 ## このスキルの対象外
 
-- 権限の承認プロンプトと `permissions.deny` による拒否は、サンドボックスではなく権限のルールである。ただし、`Denied by PermissionRequest hook` による拒否は、Step 1 の表のとおりに扱う。
+- 権限の承認プロンプトと `permissions.deny` による拒否は、サンドボックスではなく権限のルールである。ただし、`Denied by PermissionRequest hook` による拒否と、auto mode の分類器による拒否は、Step 1 の表のとおりに扱う。
 - `Sandbox is required but failed to initialize` は、サンドボックスが起動できない状態である。表示された理由を読んで対処する。
 - サンドボックス以外の `settings.json` の変更（フック、環境変数など）は扱わない。
 - MCP のツールの失敗（サーバーに接続できない、認証が切れている、`mcp-allow-hook.sh` か権限のルールによる MCP のツールの拒否）は、サンドボックスの失敗ではない。MCP サーバーは Claude Code の外で動くか、Claude Code のプロセスが接続するため、`allowedDomains` を足しても直らない。許可を提案せず、利用者に `/mcp` と、利用者のターミナルの `claude mcp get <名前>` で状態を見るよう伝える。ツールの拒否は、利用者が許可フローの 7 章の手順でツールの許可か拒否を設定する。利用者は、自分のターミナルで `allow.sh add` の `mcpallow`（読み取りのツールを `permissions.allow` に）、`mcpdeny`（外の状態を変えるツールを `permissions.deny` に）、`mcpserver`（接続してよい遠隔のサーバーを `allowedMcpServers` に）で足せることを伝える。ツールを allow と deny のどちらにするかは Claude が決めない。`add` のコマンドを渡すのは、利用者がどちらにするかを言ったときだけであり、そのときも、フックの拒否の理由にあるコマンドか、`check` の `command` をそのまま渡す。同じ呼び出しを繰り返さない。
