@@ -25,7 +25,7 @@ Claude Code v2.1.314 or later is required. The table shows the supported OSes an
 ## Install
 
 ```bash
-git clone https://github.com/Alma-claves/agent-airlock.git
+git clone https://github.com/almetta-flannel/agent-airlock.git
 cd agent-airlock
 
 sh install.sh --list-profiles            # See the profiles you can choose
