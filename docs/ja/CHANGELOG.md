@@ -6,6 +6,20 @@
 
 ## 未リリース
 
+## 0.4.0 - 2027-01-02
+
+### 追加
+
+- `sandbox-allow` スキルの `run-approved.sh` を足した。利用者が承認プロンプトで承認したあとに、1 つのコマンドをサンドボックスの外で実行する。`!` が使えない Remote Control からも使える。`permissions.deny` が拒否するコマンドも、この方法で実行できる。コマンドがファイルを動かすときは、先に SHA-256 と照合する。`sh install.sh` で入る
+
+### 変更
+
+- auto mode で、`run-approved.sh` の承認プロンプトを利用者に表示するようにした。ほかの Bash の承認プロンプトは、これまでどおりフックが許可か拒否にする
+- Claude が `!` での実行を頼んでいたコマンドを、`run-approved.sh` で呼ぶようにした。対話の入力が要るものと、`allow.sh add` のように利用者のターミナルで実行するものは除く。利用者が自分で `!` で実行することもできる
+- 標準の設定の `permissions.ask` に、`run-approved.sh` の規則を 1 件置いた。ほかの規則があるときは、これまでどおり `install.sh` が警告する
+- ルールとスキル `sandbox-allow` で、auto mode の分類器による拒否とフックによる拒否の見分け方を Claude に伝えるようにした。分類器に拒否されたとき、Claude は別の方法で実行し直さない。作業に必要なら、`run-approved.sh` で利用者の承認を求める。文書にも、分類器が判定する範囲を書いた。`sh install.sh` を実行すると、新しいルールとスキルが入る
+- リポジトリを `https://github.com/almetta-flannel/agent-airlock.git` に移した。すでにクローンしたものの URL を直すには、その中で `git remote set-url origin https://github.com/almetta-flannel/agent-airlock.git` を実行する
+
 ## 0.3.0 - 2026-12-14
 
 ### 追加

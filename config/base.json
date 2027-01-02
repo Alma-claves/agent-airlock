@@ -22,7 +22,8 @@
       "gh issue view *",
       "gh issue list *",
       "~/.claude/skills/sandbox-allow/scripts/publish.sh push",
-      "~/.claude/skills/sandbox-allow/scripts/publish.sh pr *"
+      "~/.claude/skills/sandbox-allow/scripts/publish.sh pr *",
+      "~/.claude/skills/sandbox-allow/scripts/run-approved.sh *"
     ],
     "credentials": {
       "files": [
@@ -91,6 +92,9 @@
       "Bash(gh issue list *)",
       "Bash(~/.claude/skills/sandbox-allow/scripts/publish.sh push)",
       "Bash(~/.claude/skills/sandbox-allow/scripts/publish.sh pr *)"
+    ],
+    "ask": [
+      "Bash(~/.claude/skills/sandbox-allow/scripts/run-approved.sh *)"
     ],
     "deny": [
       "Edit(~/.claude/skills/**)",

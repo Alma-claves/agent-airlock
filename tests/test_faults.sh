@@ -185,7 +185,10 @@ fault_detect_context() {
 fault_settings "$FAULT_ALLOWED"
 for state in unreadable missing; do
     if [ "$state" = unreadable ]; then
-        [ "$(id -u)" != 0 ] || continue
+        if [ "$(id -u)" = 0 ]; then
+            echo "skipped as root: lib.sh cannot be read"
+            continue
+        fi
         chmod 000 "$FAULT_NOLIB/lib.sh"
     else
         mv "$FAULT_NOLIB/lib.sh" "$FAULT_NOLIB/lib.sh.away"
@@ -314,6 +317,8 @@ if [ "$(id -u)" != 0 ]; then
     chmod 755 "$FH/locked"
     assert_eq "prompt hook: resolves the link and denies when the directory can be searched" deny "$(fault_hook "$FAULT_PLAIN/deny-prompt-hook.sh")"
     rm -rf "$FH/locked"
+else
+    echo "skipped as root: settings in a directory that cannot be searched"
 fi
 fault_settings "$FAULT_ALLOWED"
 assert_eq "fault check: allows when the permissions are restored" allow "$(fault_hook "$FAULT_PLAIN/deny-prompt-hook.sh")"

@@ -4,6 +4,20 @@ This file records the changes that matter to users, by version. For how to write
 
 ## Unreleased
 
+## 0.4.0 - 2027-01-02
+
+### Added
+
+- `run-approved.sh` of the `sandbox-allow` skill, which runs one command outside the sandbox after you approve it in the approval prompt. It also works from Remote Control, where `!` does not. A command that `permissions.deny` blocks can run this way too. When the command runs a file, it is compared with its SHA-256 first. Run `sh install.sh` to get it
+
+### Changed
+
+- In auto mode, the approval prompt for `run-approved.sh` is now shown to you. All other Bash approval prompts are still allowed or denied by the hook
+- Claude now calls the commands it used to ask you to run with `!` through `run-approved.sh`, except those that need interactive input or belong in your own terminal, such as `allow.sh add`. You can still run them yourself with `!`
+- The base settings now have one rule in `permissions.ask`, for `run-approved.sh`. `install.sh` still warns about any other rule there
+- The rules and the `sandbox-allow` skill now tell Claude how to tell a denial by the auto mode classifier from a denial by the hook. After a denial by the classifier, Claude does not run the command in another way. If the work needs it, Claude asks for your approval through `run-approved.sh`. The documents now describe what the classifier judges. Run `sh install.sh` to get the new rules and skill
+- The repository moved to `https://github.com/almetta-flannel/agent-airlock.git`. To update the URL of an existing clone, run `git remote set-url origin https://github.com/almetta-flannel/agent-airlock.git` in it
+
 ## 0.3.0 - 2026-12-14
 
 ### Added

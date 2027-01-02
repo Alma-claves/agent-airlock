@@ -36,7 +36,7 @@
 |---|---|---|
 | 1 | 境界は OS のサンドボックスで強制する。権限のルールとフックは、OS のサンドボックスが見ないものを補う | OS の制限は、モデルの判断やコマンドの書き方によらず保たれる。文字列で判定する権限のルールは、書き方を変えると一致しなくなる |
 | 2 | 設定を変更するのは利用者だけであり、自分のターミナルで行う。Claude は判定と提案までを行う | セッションが自分の境界を広げられると、境界の意味がなくなる |
-| 3 | 操作は「承認なしで実行できる」か「実行できない」のどちらかにする | サンドボックスの中の操作は OS のサンドボックスが範囲を制限するため、確認を要しない。範囲を制限できない操作は、利用者が内容を確かめて自分で実行する |
+| 3 | 操作は「承認なしで実行できる」か「実行できない」のどちらかにする | サンドボックスの中の操作は OS のサンドボックスが範囲を制限するため、確認を要しない。範囲を制限できない操作は、利用者が内容を確かめて 1 回ごとに決める。この 2 種類のただ 1 つの例外は `run-approved.sh` であり、承認プロンプトで利用者に決めてもらう（11 章）。auto mode では、ルールとフックが決めない残りの Bash のコマンドを、Claude Code の分類器が判定する（4.6） |
 | 4 | 同じ対象を複数の層で拒否するときは、各層の設定をそろえる | 層ごとに対象が異なり、1 つの層だけでは抜け道が残る。認証情報は、サンドボックスと権限のルールの両方で拒否する |
 | 5 | 標準は、どの言語やプロジェクトでも同じ値で使えるものに限る。それ以外はプロファイルか、利用者の個別の追加とする | 標準を小さく保ち、使わない許可を残さない |
 | 6 | 設定ファイルへの書き込みは、既存の値を壊さない。食い違いがあれば書き込まずに終了する。更新と解除で除くのは、このツールが加えたと台帳に記録した値だけであり、利用者が加えた値と書き換えた値には触れない | 利用者が自分で加えた設定を、導入、更新、解除、許可の追加で失わない |
@@ -55,7 +55,7 @@
 | 4 | スキル | `skills/sandbox-allow/scripts/allow.sh` | 3 と同じ | 許可の値の判定（`check`）と、設定ファイルへの追加（`add`）。サンドボックスの値のほか、MCP のツールの許可と拒否の設定（`mcpallow`、`mcpdeny`）と、接続してよい遠隔の MCP サーバー（`mcpserver`）も扱う |
 | 5 | スキル | `skills/sandbox-allow/scripts/lib.sh` | 3 と同じ | 4、6、7、8 と `install.sh` が共有する処理。パスの正規化（シェルと、承認プロンプトのフックが使う jq の 2 通り）、シンボリックリンクの解決、ASCII の英字を小文字にする処理、一覧を区切って回す処理、バックアップ、一時ファイルを使った置き換え、`check` の結果の読み取り |
 | 6 | フック | `skills/sandbox-allow/scripts/detect-hook.sh` | 3 と同じ | `PostToolUseFailure` のフック。サンドボックスで拒否されたように見える失敗の出力から接続先とパスを取り出して 4 の `check` で判定し、その結果と、スキルを使えることを会話に表示する |
-| 7 | フック | `skills/sandbox-allow/scripts/deny-prompt-hook.sh` | 3 と同じ | `PermissionRequest` のフック。auto mode で、Bash の承認プロンプトを、スキルの同梱スクリプトの単純な呼び出しなら許可に、ほかは拒否に置き換える。Claude Code が提案したディレクトリの追加を 4 の `check` で判定し、拒否の文に加える |
+| 7 | フック | `skills/sandbox-allow/scripts/deny-prompt-hook.sh` | 3 と同じ | `PermissionRequest` のフック。auto mode で、Bash の承認プロンプトを、スキルの同梱スクリプトの単純な呼び出しなら許可に、ほかは拒否に置き換える。`run-approved.sh`（108）のプロンプトだけは利用者に任せる。Claude Code が提案したディレクトリの追加を 4 の `check` で判定し、拒否の文に加える |
 | 8 | フック | `skills/sandbox-allow/scripts/mcp-allow-hook.sh` | 3 と同じ | `PreToolUse` のフック（マッチャー `mcp__.*`）。ユーザー設定か管理設定の `permissions.allow` に挙がっていない MCP のツールの呼び出しを拒否する |
 | 9 | スキル | `skills/mcp-onboard/SKILL.md` | `~/.claude/skills/mcp-onboard/` | MCP サーバーを導入するときに、Claude が信頼のレビューを行い、追加と認証のあとは、ツールを使うときに 45 のフックに拒否されたものだけについて利用者が許可か拒否を設定する、という流れの手順。利用者がまとめて設定したいと選んだときだけ、許可と拒否の一覧の作成と、設定の確かめも行う。サーバーの追加と認証、許可と拒否の書き込みは利用者が行う。導入するかと、どのツールを allow にするかは利用者が決める |
 | 10 | スキル | `skills/mcp-onboard/scripts/apply-list.sh` | 9 と同じ | 9 の手順で作った許可と拒否の一覧（1 行に `mcpallow` か `mcpdeny` と完全な名前）を読み、1 行ずつ 4 の `allow.sh add` で書き込む。利用者が自分のターミナルで実行し、Claude は実行しない。`--server` でサーバーの名前を必須とする。既定は `--dry-run` と同じく示すだけで、書き込みに使う行をすべて示したあと、最後に一覧の検査値（SHA-256）を出す。説明の行と空の行を含むすべての行が、ASCII の印字できる文字とタブだけであることを確かめる。`--apply` は、`--expect` で渡した検査値が一覧と合うときだけ書き込む。形の正しくない行、ほかのサーバーの行、`mcpserver`・ほかの種類・`mcp__<サーバー>__*` の行が 1 つでもあれば、どの行も書き込まない。4 が `refuse` にした行は飛ばして、終わりに一覧で示す。4 を実行するシェル（`SA_SHELL`）は `/bin/sh` か `/bin/dash` に限る。導入先で並ぶ `../../sandbox-allow/scripts/allow.sh` を呼ぶ |
@@ -64,7 +64,7 @@
 | 13 | 導入 | `lib/ownership.jq` | 導入しない | 12 が使う、台帳の計算。項目の列挙、不要な値の除去、次の台帳の作成、取り込み |
 | 14 | 導入 | `config/legacy.json` | 導入しない | 以前の版が加えて、今は外した値。取り込み（`--adopt`）のときだけ使う |
 | 15 | 文書 | `README.md`、`CHANGELOG.md`、`docs/*.md` と、その日本語版（`README.ja.md`、`docs/ja/*.md`）、スキルとルールの日本語版（`docs/ja/skills/*.md`、`docs/ja/rules/*.md`） | 導入しない | 導入の手順、設定の値と理由、許可の手順、本書。英語版を正とする |
-| 16 | テスト | `tests/run.sh`、`tests/fault_lib.sh`、`tests/test_*.sh` | 導入しない | 設定、判定、導入、解除、フック、文書を、一時的なディレクトリで検査する。`run.sh` は、テストのファイルを別々のサブシェルで同時に実行し、途中で終わったファイルを失敗として数える。`fault_lib.sh` は、判定の途中の失敗を起こす偽のツールと、`lib.sh` の関数を包んだ写しを作る |
+| 16 | テスト | `tests/run.sh`、`tests/fault_lib.sh`、`tests/prompt_lib.sh`、`tests/test_*.sh` | 導入しない | 設定、判定、導入、解除、フック、文書を、一時的なディレクトリで検査する。`run.sh` は、テストのファイルを別々のサブシェルで同時に実行し、途中で終わったファイルを失敗として数える。`fault_lib.sh` は、判定の途中の失敗を起こす偽のツールと、`lib.sh` の関数を包んだ写しを作る |
 
 ### 3.2 導入先での配置
 
@@ -91,12 +91,12 @@
 
 | # | テスト | 検査すること |
 |---|---|---|
-| 17 | `test_config.sh` | `config/` の JSON の形と値。安全の項目（`sandbox.enabled`、`failIfUnavailable`、`allowUnsandboxedCommands`、`strictAllowlist`、2 つの `block*OutsideWorkingDirectories`）が標準の値であること。`enableAllProjectMcpServers` が `false` であること。`config/` に特定の MCP サーバー（Redmine）の値がないこと。`git fetch` と `git pull` を引数つきの形で外に出さないこと、`gh auth` を外に出さないこと、MCP のフックの登録が起動の失敗で呼び出しを拒否すること、プロファイルがサンドボックスの外で実行されうる場所（`~/.gradle`、`~/.m2`、`~/.npm`、pnpm のホーム、corepack の置き場所）への書き込みを許可しないこと |
+| 17 | `test_config.sh` | `config/` の JSON の形と値。安全の項目（`sandbox.enabled`、`failIfUnavailable`、`allowUnsandboxedCommands`、`strictAllowlist`、2 つの `block*OutsideWorkingDirectories`）が標準の値であること。`permissions.ask` が、標準の設定では `run-approved.sh` の規則だけで、プロファイルにはないこと。`enableAllProjectMcpServers` が `false` であること。`config/` に特定の MCP サーバー（Redmine）の値がないこと。`git fetch` と `git pull` を引数つきの形で外に出さないこと、`gh auth` を外に出さないこと、MCP のフックの登録が起動の失敗で呼び出しを拒否すること、プロファイルがサンドボックスの外で実行されうる場所（`~/.gradle`、`~/.m2`、`~/.npm`、pnpm のホーム、corepack の置き場所）への書き込みを許可しないこと |
 | 18 | `test_allow.sh`、`test_faults.sh` | `allow.sh` の判定と、設定ファイルへの追加。判定に使う処理が途中で失敗したときに `refuse` になること（`test_faults.sh`） |
-| 19 | `test_install.sh` | `install.sh` の組み立て、食い違いの検出、配置と解除。2 つのスキル（`sandbox-allow`、`mcp-onboard`）とルールを置き、目印のないものを置き換えず、解除で除くこと |
+| 19 | `test_install.sh` | `install.sh` の組み立て、食い違いの検出、配置と解除。自分の `permissions.ask` の規則を足し、入れ直し、除くことと、ほかの規則だけを警告すること。2 つのスキル（`sandbox-allow`、`mcp-onboard`）とルールを置き、目印のないものを置き換えず、解除で除くこと |
 | 20 | `test_ownership.sh` | 台帳による更新と解除。利用者の値を残すこと、導入と解除の往復で元の設定に戻ること、台帳が壊れているときと台帳のない以前の導入では書き込まないこと |
 | 21 | `test_hook.sh` | `detect-hook.sh` の出力。出力から取り出した値の判定、作業ディレクトリの中のパスと空白を含むパスを判定しないこと、判定の件数の上限。`SKILL.md` の内容と、本文の `check` のコマンドが 43 の許可する形であること |
-| 22 | `test_prompt_hook.sh` | `deny-prompt-hook.sh` の出力、提案されたディレクトリの判定、設定へのフックの登録。スキルのスクリプトの許可の条件と、条件を外れる形（複合コマンド、展開、オプション、シンボリックリンク、ハードリンク、`..`、サンドボックスの無効、`excludedCommands`、書き込める場所、`allowWrite` と `Edit(...)` などの許可）をすべて拒否すること。判定に使うツールや処理が途中で失敗したときに許可しないこと（`test_faults.sh`） |
+| 22 | `test_prompt_hook.sh`、`test_prompt_approved.sh` | `deny-prompt-hook.sh` の出力、提案されたディレクトリの判定、設定へのフックの登録。パスで書いた `run-approved.sh` の単純な呼び出しには何も返さず、ほかの形をすべて拒否すること。スキルのスクリプトの許可の条件と、条件を外れる形（複合コマンド、展開、オプション、シンボリックリンク、ハードリンク、`..`、サンドボックスの無効、`excludedCommands`、書き込める場所、`allowWrite` と `Edit(...)` などの許可）をすべて拒否すること。判定に使うツールや処理が途中で失敗したときに許可しないこと（`test_faults.sh`） |
 | 23 | `test_mcp_hook.sh` | `mcp-allow-hook.sh` の出力と、設定へのフックの登録。ユーザー設定の allow の完全な名前と `mcp__<サーバー>__*` を通すこと、一覧にない名前、ほかの形の規則（`mcp__*`、途中のワイルドカード、括弧つき）、プロジェクトの設定と `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` の allow では通さないこと。管理設定（`managed-settings.json`、`managed-settings.d` の中のファイル）の allow で通し、読めない・壊れた管理設定で拒否すること（管理設定の場所を一時ディレクトリに置き換えた写しで確かめる）。`allow.sh` が `confirm` にした `mcpallow` の値で通すこと。`CLAUDE_CONFIG_DIR` が `~/.claude` でなければ拒否すること。設定を読めない、JSON でない、入力が不正、`lib.sh` や `jq` がないときに拒否すること |
 | 24 | `test_docs.sh`、`test_translations.sh`、`test_language.sh` | [サンドボックスのルール](sandbox-rules.md)の件数が `config/` と一致すること、文書の相対リンクの先があること、本書の表の番号が出てくる順に並ぶこと。英語版と日本語版の見出し、表、コマンド、コードの語が一致すること（`test_translations.sh`）、スクリプト、テスト、ワークフロー（一覧にしたテストのデータを除く）と、英語の文書、スキル、ルールに日本語が残っていないこと（`test_language.sh`） |
 | 25 | `test_onboard.sh` | `apply-list.sh` の振る舞い。既定（と `--dry-run`）では書き込まないこと、`--apply` で `mcpallow` を allow に、`mcpdeny` を deny に `allow.sh add` で書き込むこと（記録とバックアップを含む）、形の正しくない行、`mcpserver`・ほかの種類・`mcp__<サーバー>__*` の行が 1 つでもあれば、どの行も書き込まないこと、`allow.sh` が `refuse` にした行を飛ばして一覧で示すこと、`allow.sh` が失敗したら残りの行で `allow.sh` を呼ばないこと。`--expect` がないか、確かめたあとに一覧が変わったときに何も書き込まないこと、`--server` が必須で、ほかのサーバーの行を受け付けないこと、`SA_SHELL` を `/bin/sh` か `/bin/dash` に限ること（どちらでも `--apply` が通ること）、末尾に改行のない最後の行を読むこと、字下げした `#` の行と、ASCII 以外の文字か制御文字を含む説明の行と空の行を受け付けないこと、検査値が SHA-256 で、`shasum` も `sha256sum` もないときに書き込まないこと、既定の実行が書き込みに使う行をすべて示してから検査値を示すこと。`SKILL.md` に 5 つの段階と信頼のレビューの観点の表があり、スクリプトの呼び方が 43 の許可する形であること。`SKILL.md` の基本の流れ（使うときに許可か拒否を設定する）の節と要点（段階 2 の終わりの 1 行、どちらにするかを Claude が決めないこと、分からないものは `mcpdeny`）、まとめて設定する手順が選ばれたときだけ進むこと、節の順、見立てを説明の行にだけ書いて行を変えないこと。場所を求める処理の 6 つの写しの注記が 6 か所であること。9 と 10 の配置と解除は `test_install.sh`（19）で確かめる |
@@ -118,7 +118,7 @@
 | # | 対象 | 26 OS のサンドボックス | 27 権限のルール | 補足 |
 |---|---|---|---|---|
 | 29 | Bash のコマンド | 制限できる | 制限できる | 標準の扱い |
-| 30 | `sandbox.excludedCommands` に一致する Bash のコマンド | 対象外（サンドボックスの外で実行される） | 制限できる | サンドボックスの外で動くコマンドは、操作ごとに `permissions.allow` か `permissions.deny` に分けて書く |
+| 30 | `sandbox.excludedCommands` に一致する Bash のコマンド | 対象外（サンドボックスの外で実行される） | 制限できる | サンドボックスの外で動くコマンドは、操作ごとに `permissions.allow` か `permissions.deny` に分けて書く。`run-approved.sh` だけは `permissions.ask` に置く |
 | 31 | Read、Edit、Write などのファイル操作ツール | 対象外 | 制限できる | `permissions.blockReadsOutsideWorkingDirectories`、`permissions.blockWritesOutsideWorkingDirectories`、`Read(...)` の禁止で、作業ディレクトリの外の読み書きと認証情報の読み取りを拒否する |
 | 32 | stdio の MCP サーバー | 対象外 | MCP のツールの呼び出しだけを制限できる | 利用者のマシンで、Claude Code の外のプロセスとして、利用者の権限でファイルと通信の制限なしに動く。`sandbox.excludedCommands` のコマンドと同じ扱いになる |
 | 33 | HTTP などの遠隔の MCP サーバー | 対象外 | MCP のツールの呼び出しだけを制限できる | 利用者のマシンでは何も実行しない。接続するのは Claude Code のプロセスであり、サンドボックスのプロキシ（`sandbox.network.allowedDomains`）を通るとは文書に書かれていない。ツールの呼び出しは、遠隔のサービスの状態を変えうる。権限のルールと 45 のフックで許可と拒否を設定し、サーバーの側の設定（読み取りだけの設定、OAuth のスコープ）で狭める |
@@ -137,7 +137,7 @@
 | 38 | 通信 | OS のサンドボックスがプロキシ以外への接続を禁止し、プロキシが接続先のホスト名を許可の一覧と照合する。一覧にない接続先は確認なしで拒否し、auto mode で Claude がコマンドごとに接続先を付けることも認めない | `sandbox.network.*`（`strictAllowlist` を含む） |
 
 `sandbox.failIfUnavailable` を `true` にしているため、サンドボックスを起動できない環境では Claude Code が起動しない。
-`sandbox.allowUnsandboxedCommands` を `false` にしているため、サンドボックスで失敗したコマンドを制限のない状態で再実行することもない。
+`sandbox.allowUnsandboxedCommands` を `false` にしているため、サンドボックスで失敗したコマンドは、利用者が `run-approved.sh` で承認しない限り（11 章）、制限のない状態で再実行されない。
 
 `~/.claude/settings.json`、スキル、フックなどの Claude Code の設定には、サンドボックスの中から書き込めない。
 これは Claude Code が設けている保護である。
@@ -153,9 +153,9 @@
 | 41 | `permissions.allow`・`permissions.deny` の `mcp__<サーバー>__<ツール>` | MCP のツールを、外の状態を変えるものは deny に、読み取りだけのものは allow に、完全な名前で 1 つずつ設定する。サーバー単位の `mcp__<サーバー>__*` は allow に置かない。サーバーがあとで足した書き込みのツールも通すためである。deny にも置かない。deny は allow より先に評価されるため、allow に挙げた読み取りのツールも拒否される。規則はサーバーごとに違うため、標準には入れず、利用者が `allow.sh add mcpallow`・`mcpdeny` で個別に足す（[許可フロー](allowance-flow.md)の 7 章）。どちらにもないツールは 45 が拒否する |
 | 42 | `permissions.blockReadsOutsideWorkingDirectories`、`permissions.blockWritesOutsideWorkingDirectories` | ファイル操作ツールが、作業ディレクトリの外を読むことと、外に書き込むことを拒否する。書き込みの側は、どの権限のモードでも、Claude Code の設定ファイルへの書き込みを拒否する |
 
-`permissions.ask` は使わない。
-承認を挟む規則は、原則 3 に反するためである。
-`install.sh` は、既存の設定に `permissions.ask` があると警告を表示する。
+`permissions.ask` に置く規則は `run-approved.sh` の 1 件（11 章）だけであり、ほかの規則は置かない。
+承認を挟む規則は原則 3 に反し、この 1 件がただ 1 つの例外である。
+`install.sh` は、既存の設定の `permissions.ask` にほかの規則があると警告を表示する。
 
 `git` を禁止する規則には、`git push *` と `git * push *` の 2 つの形を並べる。
 `git -C <パス> push` のように前に引数を挟んだ形は、前者に一致しないためである。
@@ -164,16 +164,22 @@
 
 | # | 部品 | きっかけ | 動作 |
 |---|---|---|---|
-| 43 | `deny-prompt-hook.sh` | `PermissionRequest`（Bash、auto mode のとき） | スキルが同梱するスクリプトの単純な呼び出しなら許可を返す（条件は下の表）。ほかは承認プロンプトを拒否に置き換え、`rules/sandbox.md` の「Commands that are denied」に従って書き直すか、利用者が `!` で実行する 1 行を示すことを、短い拒否の文で伝える。拒否の文は Claude Code の画面にそのまま表示されるため、書き直し方は書かず、47 のルールに任せる。入力の `permission_suggestions` にディレクトリの追加があれば、最大 3 件を `allow.sh check dir` で判定して結果を加える。上限を超えた件数は、判定していないことを示す。ほかのモードでは何も返さない |
+| 43 | `deny-prompt-hook.sh` | `PermissionRequest`（Bash、auto mode のとき） | `run-approved.sh` の単純な呼び出し（条件は下）には何も返さず、承認プロンプトを出させる。スキルが同梱するスクリプトの単純な呼び出しなら許可を返す（条件は下の表）。ほかは承認プロンプトを拒否に置き換え、`rules/sandbox.md` の「Commands that are denied」に従って書き直すか、`run-approved.sh` を通して利用者の承認を求めることを、短い拒否の文で伝える。拒否の文は Claude Code の画面にそのまま表示されるため、書き直し方は書かず、47 のルールに任せる。入力の `permission_suggestions` にディレクトリの追加があれば、最大 3 件を `allow.sh check dir` で判定して結果を加える。上限を超えた件数は、判定していないことを示す。ほかのモードでは何も返さない |
 | 44 | `detect-hook.sh` | `PostToolUseFailure`（Bash） | エラーの文に `blocked-by-allowlist`、`Operation not permitted`、`Read-only file system`、`unable to unlink old` のどれかがあれば、出力に見えた接続先（`<sandbox_violations>` の `deny network-outbound` の行）とパス（`deny file-*` の行と、`<パス>: Operation not permitted` などの形）を、作業ディレクトリの中のものを除いて最大 3 件 `allow.sh check` で判定し（上限を超えた件数は、判定していないことを示す）、その結果とスキル `sandbox-allow` を使えることを会話に表示する。違反の行は、出力の末尾にある `<sandbox_violations>` のブロック（終了タグの後に空白しかないもの）の中だけを読む。コマンドの出力は偽装されうるため（末尾のブロックも、違反がないときは偽装できる。制約 81）、どの値にも、利用者が実行するコマンドを付けない。ツールが表示するパスは、行頭か空白か引用符の直後から始まるものだけを取り出す。正規表現にかけるのは、出力の末尾の 16384 文字（ブロック）と、ブロックの前の末尾の 8192 文字（パス）だけである。上限はバイト数ではなく文字数であり、日本語の出力では 16384 文字が約 48 KB になる。値を取り出せないときは、スキルを使えることだけを表示する。コマンドにパイプやリダイレクトなどがあれば、そのためにサンドボックスの中で動いた可能性も表示する |
 | 45 | `mcp-allow-hook.sh` | `PreToolUse`（マッチャー `mcp__.*`、すべてのモード） | ツールの名前が、ユーザー設定か管理設定の `permissions.allow` の、完全な名前の規則か `mcp__<サーバー>__*` の規則に一致すれば、何も返さず、判定は Claude Code の権限のルールで行われる（deny の規則はそのまま適用される）。ほかは `permissionDecision` を `deny` で返し、利用者が自分のターミナルで実行する `allow.sh add mcpallow` と `mcpdeny` のコマンドを、ツールの名前をシェルで安全に貼れる形にして拒否の理由に含める。どちらにするかは利用者が決める。プロジェクトの設定（`.claude/settings.json`、`.claude/settings.local.json`）と、テストのための `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` の allow は数えない。複製したリポジトリが自分で許可を広げられないようにするためである（原則 2）。`mcp__*`、ツールの名前の途中のワイルドカード、括弧つきの規則、サーバーの名前に `__` を含む `mcp__<サーバー>__*` の規則も数えない（サーバーの名前は `mcp__` の後の最初の `__` の前までと読む。`allow.sh` と同じ）。`CLAUDE_CONFIG_DIR` があって、正規化した値が `~/.claude` でないときは、読むべき設定を確かめられないため `deny` を返す（43 と同じ条件）。設定を読めない、JSON でない、あるかないかを確かめられない、`permissions.allow` が文字列の配列でない、入力が不正、`jq` か `lib.sh` がないときは、決まった文の `deny` を返す |
-| 46 | スキル `sandbox-allow` | 44 の出力、43 の拒否、利用者の依頼 | 原因を特定し、フックの判定を使うか、値を狭めたときは `allow.sh check` で判定し直して、最も狭い範囲を提案する。`allow.sh add` は実行しない |
-| 47 | `rules/sandbox.md` | すべてのセッションの開始時 | サンドボックスの中で失敗しないコマンドの書き方を、Claude に守らせる |
+| 46 | スキル `sandbox-allow` | 44 の出力、43 の拒否、分類器の拒否（4.6）、利用者の依頼 | 原因を特定し、フックの判定を使うか、値を狭めたときは `allow.sh check` で判定し直して、最も狭い範囲を提案する。`allow.sh add` は実行しない |
+| 47 | `rules/sandbox.md` | すべてのセッションの開始時 | サンドボックスの中で失敗しないコマンドの書き方と、コマンドが拒否された後にすることを、Claude に守らせる |
 
 45 は、判定できないときに拒否する側に倒れる。MCP のツールは、何も返さなければ、auto mode では分類器の判定で動きうるためである。スクリプトがないときや、スクリプトが異常に終わったときも拒否されるように、設定の登録は `sh …/mcp-allow-hook.sh || exit 2` の形にしている。`PreToolUse` のフックは、終了コード 2 のときだけ呼び出しを拒否するためである。
 43 と 44 は、`jq` がないときや入力が想定と異なるときは何も出力せず、終了コード 0 を返す。
 フックの失敗で、Claude Code の通常の動作を妨げないためである。何も出力しないときは Claude Code の通常の承認プロンプトが出て、許可は返さないため、許可しない側に倒れる。モードを判定できないまま拒否すると、ほかのモードの通常の承認プロンプトまで拒否になるため、この設計にしている。ただし 43 は、auto mode の Bash の承認プロンプトだと分かった後に拒否の文を組み立てられなければ、決まった文の拒否を返す。
 3 つのフック、`allow.sh`、`publish.sh`（98）は、自分の場所を外部のツール（`dirname`）を使わずに求める。ツールが失敗すると、作業ディレクトリの `lib.sh` を読み込んでしまうためである。10 の `apply-list.sh` も、同じ理由（作業ディレクトリを基準に `allow.sh` を探さない）で同じ処理を写している。処理は 6 か所にあり、変えるときは 6 か所を変える。
+
+43 が何も返さず、承認プロンプトを利用者に任せるのは、次の条件をすべて満たすコマンドだけである。この確認が途中で失敗したときは、コマンドを拒否する。`run-approved.sh` に許可を返すことはない。
+
+- 最初の空白までの最初の語が、`~/.claude/skills/sandbox-allow/scripts/run-approved.sh` そのものである。標準の設定の `sandbox.excludedCommands` と `permissions.ask` に書いた文字列と同じである。絶対パス、引用符で囲んだパス、前に付けた `sh`、先頭の空白は受け付けない。そのような呼び出しは、この 2 つのパターンに一致しないためである
+- コマンドが、下の表の最初の行の文字を、引用符の中も含めて持たず、タブを含む制御文字も持たない。U+202E や U+200B のような、見えない文字や文字の向きを変える文字（Unicode の `Cf`、`Zl`、`Zp`）も持たない。ほかのコマンドや展開が混ざらず、利用者がプロンプトで見る文字列がそのまま動く
+- 入力の `tool_input.dangerouslyDisableSandbox` がないか、`false` である
 
 43 が許可するのは、次の条件をすべて満たすコマンドだけである。1 つでも確かめられなければ拒否する。
 判定に使うツールや処理（`jq`、`readlink`、リンクの数を数える `find`、`lib.sh` のパスの解決と小文字にする処理など）が 1 回でも失敗したとき、比べる一覧が一部でも欠けたとき、検索の権限がないディレクトリの下にあってシンボリックリンクかを確かめられないときも、確かめられないものとして拒否する。
@@ -185,6 +191,7 @@
 | `sh`・`bash`・`python3` のすぐ後が、`~/.claude/skills/<名前>/scripts/` の下の実在する通常のファイルである。パスに `.`・`..` の部分とシンボリックリンクがない。ファイルのリンクの数が 1 である（ハードリンクがない。拒否の規則はパスで比べるため、別の名前から同じ中身を書き換えられうる。macOS では、`denyWrite` の中のファイルへのハードリンクを、サンドボックスの中のコマンドが作れないことを確かめた（2026-12-06、`ln` が `Operation not permitted`）。Linux と WSL2 では確かめていないため、この検査で補う） | セッションから書き換えられない場所にある、決まったスクリプトだけを動かす。`-c` などのオプションで任意の処理を渡させない |
 | インタープリタ（`sh`・`bash`・`python3`）を、フックの環境変数 `PATH` の先頭から順に探して見つかる。`PATH` に空の部分と制御文字がない。見つかったディレクトリまでのすべてのディレクトリ（シンボリックリンクの解決の前と後）と、インタープリタの実体が、絶対パスであり、ASCII の印字できる文字だけでできていて、`/System/Volumes/Data` の下になく、スクリプトと同じく、書き換えられるディレクトリ（下の 3 行で比べるもの）の中にない。見つかる前のディレクトリに、相対パスの部分と、ないことを確かめられない（検索できないなど）ものがない。見つかったディレクトリより後ろは調べない | インタープリタも `PATH` から探されるため、書き換えられる場所に同じ名前のプログラムを置かれると、それが承認プロンプトなしで動く。見つかる前のディレクトリも比べるのは、そこに後から同じ名前のファイルを置かれると、先に見つかるためである |
 | スクリプトのパスと、シンボリックリンクを解決した実体のパスが、ASCII の印字できる文字だけでできている（ASCII 以外のバイト（0x80 以上）も制御文字も含まない）。比べる相手の、書き換えられるディレクトリ（作業ディレクトリ、プロジェクトの根、`additionalDirectories`、`allowWrite`、`Edit(...)` などの規則。「スクリプトが、作業ディレクトリ…の中にない」の行と、その次の `allowWrite` と `permissions.allow` の行で比べるもの）も、シンボリックリンクの解決の前と後に同じ条件を満たす | 解決の後の比べは ASCII の大文字と小文字だけをそろえ、シンボリックリンクの解決は書き方をそろえない。macOS は `ſ`（U+017F）を `s` と同じ名前として扱うため、ASCII 以外を含むパスでは、同じ場所を違う場所と判定して許可しうる（理由の詳細は `skills/sandbox-allow/scripts/lib.sh` の `sa_lower` の説明が正とする）。日本語のフォルダ名の作業ディレクトリや設定の値があるときも、承認プロンプトなしの許可はしない |
+| スクリプトが `run-approved.sh` でない（実際のパスで、大文字と小文字を区別せずに比べる） | インタープリターを前に付けると、`run-approved.sh` は、承認プロンプトなしで任意のコマンドを実行する。動くのはサンドボックスの中だが、`permissions.deny` が一致しない |
 | 入力の `tool_input.dangerouslyDisableSandbox` がないか、`false` である | サンドボックスの外で動かす呼び出しを許可しない |
 | ユーザー設定で `sandbox.enabled` が `true` であり、ほかのどの設定でも `false` でない | スクリプトがサンドボックスの中で動き、OS のサンドボックスが範囲を制限することを確かめる（原則 3） |
 | ユーザー設定で `sandbox.failIfUnavailable` が `true` であり、ほかのどの設定でも、ないか `true` である | サンドボックスを起動できない環境で、制限なしに動かさない |
@@ -197,7 +204,7 @@
 | `sandbox`・`sandbox.filesystem`・`permissions` が、ないかオブジェクトであり、`excludedCommands`・`allowWrite`・`additionalDirectories`・`allow` が、ないか文字列の配列である | 値を読み違えたまま許可しない |
 | `cwd` と `CLAUDE_PROJECT_DIR` が絶対パスである。`CLAUDE_CONFIG_DIR` がないか、`~/.claude` である | 読むべき設定を確かめられないときは許可しない |
 | フックの環境（書き出された変数）にも、どの設定の `env` にも、インタープリタが読み込むファイルや探す場所を変える変数（`BASH_ENV`、`ENV`、`SHELLOPTS`、`BASHOPTS`、`PYTHONPATH`、`PYTHONHOME`、`PYTHONSTARTUP`、`PYTHONUSERBASE`、`PYTHONPLATLIBDIR`、`DYLD_*` の 4 つ、`LD_PRELOAD`、`LD_LIBRARY_PATH`）がない。設定の `env` には `PATH` もなく、`env` はないかオブジェクトである | 許可したスクリプトを動かすインタープリタが、書き換えられるファイルを読み込みうる。値によらず、あれば許可しない。設定の `PATH` は、Bash のツールがインタープリタを探す場所を変えうる。macOS の SIP は、保護された `/bin/sh` と `/bin/zsh` を起動するときに `DYLD_*` を環境から外すため、フックからは見えないが、そのときはシェルの子にも渡らない |
-| ユーザー設定か管理設定に、`~/.claude/skills` へのサンドボックスの書き込みの拒否（`sandbox.filesystem.denyWrite` の `~/.claude/skills`、`~/.claude`、`~` のどれか。末尾の `/` は許す）と、ファイル操作ツールの拒否（`permissions.deny` の `Edit(~/.claude/skills/**)`、`Edit(~/.claude/**)`、`Edit(~/**)` のどれか）の両方がある。どちらも、書いたとおりの文字列だけを数える（絶対パス、ワイルドカード、`/**` のない形、ほかのツールの名前、小文字の `edit` は数えない）。プロジェクトの設定の規則と、テストのための `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` の下の管理設定の規則は数えない。どの設定の `denyWrite` と `permissions.deny` も、ないか文字列の配列である | 上の行は、スクリプトを書き換えられる経路を数え上げて、どれにも当たらないことを確かめるが、フックから見えない経路がある（制約 82）。公式の文書では、権限の規則は deny を先に評価し（permissions の「Rules are evaluated in order: deny, then ask, then allow」「If a tool is denied at any level, no other level can allow it」）、`denyWrite` は書き込める場所の中のパスへの書き込みも拒否し（settings-reference の「including paths inside a directory that is otherwise writable」）、`Edit` の deny の規則は `denyWrite` にも追加される。このため、見えない経路が許可を足しても、スクリプトは書き換えられない。ほかの経路は、上の行で数え上げた条件で今までどおり確かめる。標準の設定（`config/base.json`）は、この 2 つの規則を含む。規則がない環境では、auto mode でスキルのスクリプトは拒否される |
+| ユーザー設定か管理設定に、`~/.claude/skills` へのサンドボックスの書き込みの拒否（`sandbox.filesystem.denyWrite` の `~/.claude/skills`、`~/.claude`、`~` のどれか。末尾の `/` は許す）と、ファイル操作ツールの拒否（`permissions.deny` の `Edit(~/.claude/skills/**)`、`Edit(~/.claude/**)`、`Edit(~/**)` のどれか）の両方がある。どちらも、書いたとおりの文字列だけを数える（絶対パス、ワイルドカード、`/**` のない形、ほかのツールの名前、小文字の `edit` は数えない）。プロジェクトの設定の規則と、テストのための `SANDBOX_ALLOW_EXTRA_MANAGED_DIR` の下の管理設定の規則は数えない。どの設定の `denyWrite` と `permissions.deny` も、ないか文字列の配列である | 上の行は、スクリプトを書き換えられる経路を数え上げて、どれにも当たらないことを確かめるが、フックから見えない経路がある（制約 82）。公式の文書では、権限の規則は deny を先に評価し（permissions の「Rules are evaluated in order: deny, then ask, then allow」「If a tool is denied at any level, no other level can allow it」）、`denyWrite` は書き込める場所の中のパスへの書き込みも拒否し（settings-reference の「including paths inside a directory that is otherwise writable」）、`Edit` の deny の規則は `denyWrite` にも追加される。このため、見えない経路が許可を足しても、スクリプトは書き換えられない。ほかの経路は、上の行で数え上げた条件で今までどおり確かめる。標準の設定（`config/base.json`）は、この 2 つの規則を含む。規則がない環境では、auto mode でスキルのスクリプトの承認プロンプトを 43 が拒否する |
 
 読む設定は、ユーザー設定（`~/.claude/settings.json`）、プロジェクトの根と作業ディレクトリの `.claude/settings.json` と `.claude/settings.local.json`、管理設定（`/Library/Application Support/ClaudeCode/` と `/etc/claude-code/` の `managed-settings.json` と `managed-settings.d/*.json`）である。拒否の規則の条件で数えるのは、ユーザー設定と管理設定だけである。Claude Code がドットで始まる名前のファイルを読むかを確かめていないため、`managed-settings.d` の中のドットで始まる `.json` も読む。作業ディレクトリや書き換えられるディレクトリの値に制御文字があれば許可しない。
 あるのに読めない設定、JSON でない設定、親のディレクトリを検索できないためにあるかないかを確かめられない設定があれば許可しない。`managed-settings.d` があるのに、フォルダでないか、一覧できないときも許可しない。
@@ -206,6 +213,18 @@
 2 つのフックのそのほかの判定は `allow.sh check` だけであり、設定ファイルを読むだけで書き込まない。
 `allow.sh add` は、これまでどおり利用者だけが実行する。このため、判定を自動で行っても原則 2 は保たれる。
 フックはサンドボックスの外で動くため、`check` の `present`（設定に既にあるか）は、設定ファイルを読んだ結果になる。
+
+### 4.6 auto mode の分類器
+
+auto mode では、権限のルールが決めない Bash のコマンドを、承認プロンプトと 43 か、Claude Code の分類器（モデル）のどちらかが扱う。43 は `PermissionRequest` のフックなので、承認プロンプトが出るときだけ動き、分類器が判定するコマンドは見ない。版と接続の詳細は、この節だけに書く。根拠は Claude Code の公式の文書である（[permission-modes](https://code.claude.com/docs/en/permission-modes)、[auto-mode-config](https://code.claude.com/docs/en/auto-mode-config)、[permissions](https://code.claude.com/docs/en/permissions)、[changelog](https://code.claude.com/docs/en/changelog)）。
+
+- **判定の順**：先に deny、ask、allow のルールが決める。このため、ask のルールがある `run-approved.sh` のプロンプトは、分類器を通らずに出る。次に、読み取りだけの操作が自動で承認される。残りは、下に書く承認プロンプトを除いて、分類器が判定する。`permissions.allow` の狭いルールは有効なままだが、許可するドメインの一覧を付けた呼び出しは分類器に渡る
+- **サンドボックスの中のコマンド**：v2.1.345 から、分類器はほかのコマンドと同じように確かめ、`sandbox.autoAllowBashIfSandboxed` では承認されない。同じ版から、スキル、コマンド、エージェントのフックが返す許可は無視される。43 はユーザー設定に登録するため、これに当たらない
+- **作業ディレクトリの外の読み取りと、シェルの解析で追えないコマンド**：標準の設定では `permissions.blockReadsOutsideWorkingDirectories` が有効である。v2.1.349 より前は、普通のシェルのコマンドにも承認プロンプトが出て、43 が拒否した。v2.1.349 からは、代わりに分類器が判定することがあり、どれを判定するかは接続によって違う。Anthropic API への直接の接続で、サーバー側の審査があるときは、サンドボックスの外での再実行を除いて、両方の種類を判定する。クラウドの提供元、LLM のゲートウェイかプロキシ、Claude apps gateway を使うときと、サーバー側の審査がないときは、承認プロンプトが出て 43 が扱う。このとき `sandbox.autoAllowBashIfSandboxed` が有効なら、この制限を守らせるサンドボックスの中で動くファイルを読むコマンドは、外に出る symlink を指すものを除いて、分類器が判定する。標準の設定は、これを置かない
+- **重要なパスの削除**：標準では承認プロンプトが出て、43 が拒否する。一部のセッション（たとえば、macOS、Linux、WSL の v2.1.340 以降で、Claude Code が機能フラグを取得するとき）では、`rm -rf "$DIR"/*` のように対象を前もって確かめられない `rm` の一部を、分類器が判定する
+- **拒否の見分け方**：どちらが拒否したかは、拒否の文で分かる（`Denied by PermissionRequest hook` か `denied by the Claude Code auto mode classifier`）。次に Claude がすることは、`rules/sandbox.md` の「Commands that are denied」に定める。分類器が止めた操作は、`/permissions` の **Recently blocked** タブに載る。判定を得られなかったときは、操作は止まるが、そこに載らない
+
+分類器の判定は、OS のサンドボックスを緩めない。分類器が承認したコマンドも、`sandbox.excludedCommands` に一致しない限り、4.3 のファイルと通信の制限の中で動く。
 
 ## 5. 導入の流れ
 
@@ -269,7 +288,7 @@
 
 | # | 範囲 | 方法 | 残るもの |
 |---|---|---|---|
-| 70 | そのコマンド 1 回 | 利用者が、そのコマンドを `!` で 1 回実行する | 何も残らない |
+| 70 | そのコマンド 1 回 | Claude がそのコマンドを `run-approved.sh` で呼び、利用者が承認する（11 章）。利用者が `!` で実行してもよい | 何も残らない |
 | 71 | そのセッション | 利用者が `/add-dir <パス>` を実行する。対象はフォルダだけである | セッションを終えると消える。`/add-dir` が local settings に保存したときは、`.claude/settings.local.json` に残る |
 | 72 | 恒久 | 67 と 68 | `~/.claude/settings.json` に残る |
 
@@ -281,13 +300,13 @@
 | # | 制約 | 影響 | 対処 |
 |---|---|---|---|
 | 73 | `sandbox.excludedCommands` は、コマンド全体がパターンに一致するときだけ適用される | パイプ、`&&`、リダイレクトを付けた `gh` などはサンドボックスの中で動いて失敗し、許可が足りないように見える | ツールを単独で実行する。44 がこの可能性を表示し、47 が書き方を定める |
-| 74 | フックには、承認プロンプトの理由が渡らない | auto mode では、作業ディレクトリの外のパスを含む読み取りだけではないコマンド（`sh`、`bash`、`python3` など）も、重要なパスの削除も、区別なく拒否される。サンドボックスの中で動く、読み取りだけではないコマンドは、`permissions.allow` に一致しても外のパスで承認プロンプトが出る | コマンドを書き直す。書き直せないときは利用者が `!` で実行する |
+| 74 | フックには、承認プロンプトの理由が渡らない | auto mode で承認プロンプトが出たとき（代わりに分類器が判定する場合は 4.6）は、作業ディレクトリの外のパスを含む読み取りだけではないコマンド（`sh`、`bash`、`python3` など）も、重要なパスの削除も、区別なく拒否される。外のパスの承認プロンプトは、サンドボックスの中で動く、読み取りだけではないコマンドが `permissions.allow` に一致していても出る | コマンドを書き直す。書き直せないときは、Claude が `run-approved.sh` で呼び、利用者が承認する。利用者が `!` で実行してもよい |
 | 75 | 許可した接続先へのデータの送信は防げない | 誰でもデータを置けるホストを許可すると、そこが持ち出しの経路になりうる | 接続先は完全なホスト名で挙げ、汎用のホストの許可は最小限にする |
 | 76 | MCP サーバーとフックは、サンドボックスの外で動く | OS の制限が適用されない。stdio の MCP サーバーは利用者の権限で動き、遠隔の MCP サーバーのツールは、そのサービスの状態を変えうる | 導入する MCP サーバーとフックを、利用者が選ぶ。遠隔のサーバーは、権限のルール（41）、45 のフック、サーバーの側の設定（読み取りだけの設定、OAuth のスコープ）で狭める。stdio のサーバーは、`sandbox.excludedCommands` にコマンドを加えるのと同じ基準で、何を実行しうるかを確かめて選ぶ。手順は[許可フロー](allowance-flow.md)の 7 章に定める |
 | 77 | サンドボックスの制限は、セッションの開始時に組み立てられる | セッションの途中で作った `.git` などには、開き直すまで書き込めない。追加した許可も、開き直すまで有効にならないことがある | セッションを開き直し、`/sandbox` の Config のタブで設定を確かめる |
 | 78 | 台帳のない以前の導入を `--adopt` で取り込むと、利用者が同じ値を自分で加えていても、このツールの値として扱われる | その値は、更新で不要になったときや解除のときに除かれる。取り込みでは、このツールが作ったオブジェクトと配列を判別できないため、解除で中身がなくなっても残る | 取り込む前に `--adopt --dry-run` で取り込む値を確かめる |
 | 79 | ネイティブの Windows では動かない | サンドボックスを使えない | WSL2 で使う |
-| 80 | スキルが同梱するスクリプトは、作業ディレクトリの外にある | 43 が許可する形でないと、auto mode で拒否される。`node`、`uv run`、`./scripts/x` などの呼び方は対象外である。`/add-dir` でセッションに加えたディレクトリは、43 から見えない | スキルの手順では、43 が許可する形でスクリプトを呼ぶ。`~/.claude/skills` を `additionalDirectories` に加える方法は採らない。加えると、ファイル操作ツールからスキルを書き換えられるようになる。`permissions.allow` とスキルの `allowed-tools` は、サンドボックスの中で動く、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）の外のパスの承認プロンプトを消さない |
+| 80 | スキルが同梱するスクリプトは、作業ディレクトリの外にある | auto mode で承認プロンプトが出たとき（4.6）、43 が許可する形でないと、43 が拒否する（パスで書いた `run-approved.sh` の呼び出しには、承認プロンプトが出る）。`node`、`uv run`、`./scripts/x` などの呼び方は対象外である。`/add-dir` でセッションに加えたディレクトリは、43 から見えない | スキルの手順では、43 が許可する形でスクリプトを呼ぶ。`~/.claude/skills` を `additionalDirectories` に加える方法は採らない。加えると、ファイル操作ツールからスキルを書き換えられるようになる。`permissions.allow` とスキルの `allowed-tools` は、サンドボックスの中で動く、読み取りだけではないコマンド（`sh`、`bash`、`python3` など）の外のパスの承認プロンプトを消さない |
 | 81 | エラーの文の形式は、Claude Code とツールが保証していない | 44 が値を取り出せず、判定を加えないことがある。空白を含むパスは、文の中の語と区別できないため取り出さない。出力の末尾の 16384 文字より前にあるブロックと、ブロックの前の末尾の 8192 文字より前にあるパスは読まない。違反がなく Claude Code がブロックを付けないとき、コマンドが出力の最後に偽のブロックを出すと、44 はその値を判定する。このため 44 は、どの値にも `add` のコマンドを付けない | 44 の判定がないときは、スキルが値を特定して `check` を実行する。Step 1 の値もブロックから取るため、44 の値との一致は独立した確認にならない。スキルは `add` のコマンドを渡す前に、値が失敗したコマンドの引数、実際の接続先、パスと一致するかを確かめ、確かめられない値は、出力の末尾から取った値であることを示して渡す（スキルの Step 4）。`add` は利用者が自分で実行するものであり、利用者は実行の前に値を確かめる |
 | 82 | 43 は、Claude Code が実際に読む設定と、コマンドを実行するシェルの環境のすべてを見られるとは限らない | `--settings` で渡した設定、MDM のプロファイルなど OS の管理の仕組みで配った設定、サーバーから配られる管理設定は読まない。これらで `sandbox.enabled` を `false` にしたり、`excludedCommands` を足したりしていると、43 がサンドボックスの外で動くスクリプトを許可しうる。`CLAUDE_PROJECT_DIR` はフックの起動時に Claude Code が渡す値であり、43 はその値を信じる。`--add-dir` と `/add-dir` で加えたディレクトリ、`--settings` で足した `Edit` の許可や `allowWrite` もフックから見えない。ただし 43 は、ユーザー設定か管理設定に `~/.claude/skills` への書き込みを拒否する 2 つの規則があるときだけ許可する（4.5 の表）。公式の文書では拒否の規則がほかの許可より優先されるため、これらの経路でスキルのスクリプトを書き換えることはできない。サンドボックスの外で動くコマンド（`excludedCommands`）と MCP のツールは、`~/.claude/skills` への書き込みを拒否する規則が適用されない経路であり、43 は見ない。たとえば jvm のプロファイルの `./gradlew *` は、作業ディレクトリの `build.gradle` に書いた処理をサンドボックスの外で実行する。ただし、この経路が開いていれば、Claude はスキルのスクリプトを通さずにサンドボックスの外で何でもできるため、43 で拒否しても効果は薄い。43 は、`jq` などのツールもフックの環境変数 `PATH` から探す。フックはサンドボックスの外で動くため、その `PATH` に書き換えられる場所があり、そこに偽のツールを置かれると、判定とは関係なく、呼ばれた時点でサンドボックスの外で何でもできる。書き換えられる場所の一覧も `jq` で読むため、43 の中では確かめられない。このため、この `PATH` に書き換えられる場所がないことを前提とする。43 がインタープリタを探す `PATH` も、フックの環境変数である。Bash のツールのシェルは利用者のシェルの設定から作られるため、`PATH` がフックと違うことや、`sh` などの名前の別名（alias）やシェルの関数があることがあり、43 はそれらを見ない | 管理の仕組みで設定を配るときは、同じ値を `managed-settings.json` か `managed-settings.d/` にも置く。`--settings` でサンドボックスの設定を変えない。`~/.claude/skills` への書き込みを拒否する 2 つの規則をユーザー設定から外さない（標準の設定が入れる）。`excludedCommands` に加えるツールと、導入する MCP サーバーは、サンドボックスの外で何を実行しうるかを確かめて選ぶ。Claude Code を起動する環境とシェルの設定では、書き換えられる場所（作業ディレクトリ、`allowWrite` の場所など）を `PATH` に入れず、`sh`・`bash`・`python3` の別名や関数を作らない |
 | 83 | ファイルを書くローカルの MCP サーバーは、`permissions.blockWritesOutsideWorkingDirectories` の保護を通らない | この設定が拒否するのは Write・Edit・NotebookEdit の書き込みだけであり、MCP のツールの書き込みは拒否しない。ファイルシステムを扱う stdio の MCP サーバーを導入すると、作業ディレクトリの外と Claude Code の設定ファイルにも書き込めうる。原則 2 を支える保護の 1 つ（4.3 の末尾）が適用されない | ファイルを書く MCP サーバーは導入しない。導入するときは、書き込みのツールを `permissions.deny` に挙げる（41） |
@@ -302,7 +321,7 @@
 | # | 分類 | 構成要素 | 導入先 | 役割 |
 |---|---|---|---|---|
 | 85 | スキル | `skills/airlock-profile/SKILL.md` | `~/.claude/skills/airlock-profile/` | Claude が、ツールの公式の文書か、個別に追加した許可から案を作り、検査し、利用者が実行するコマンドを渡す手順 |
-| 86 | スキル | `skills/airlock-profile/scripts/profile.sh` | 85 と同じ | 検査（`check`）、保存（`save`）、表示（`show`）、個別に追加した許可の取り出し（`candidates`）。値の判定には 4 の `check` を使う。Claude が実行するのは `check` だけである |
+| 86 | スキル | `skills/airlock-profile/scripts/profile.sh` | 85 と同じ | 検査（`check`）、保存（`save`）、表示（`show`）、個別に追加した許可の取り出し（`candidates`）。値の判定には 4 の `check` を使う。サンドボックスの中で Claude が実行するのは `check` だけである。`show` と `candidates` は `run-approved.sh` で呼び、利用者が承認する |
 | 87 | 設定 | `~/.claude/agent-airlock/profiles/<名前>.json` | 利用者が 86 の `save` で置く | 自作のプロファイル。`install.sh` が、2 と同じく標準の設定に重ねる |
 | 88 | テスト | `tests/test_profile.sh` | 導入しない | 検査で断る値と形、検査値と `--yes` がないと保存しないこと、台帳にない値だけを取り出すこと、同梱のプロファイルがすべて検査を通ること、自作のプロファイルの導入・除去・名前の衝突、85 と 86 の配置と解除、`SKILL.md` の段階とコマンドの形 |
 
@@ -310,7 +329,7 @@
 
 | # | 誰が | 処理 |
 |---|---|---|
-| 89 | Claude | 対象（自作か同梱か）を決め、材料を集めて案を作る。設定と自作のプロファイルの中身は、利用者が `candidates` か `show` を `!` で実行して会話に渡す |
+| 89 | Claude | 対象（自作か同梱か）を決め、材料を集めて案を作る。設定と自作のプロファイルの中身は、`candidates` か `show` を `run-approved.sh` で呼び、利用者が承認して得る。利用者が `!` で実行してもよい |
 | 90 | Claude | 86 の `check` で検査し、断られた値を直すか外す |
 | 91 | 利用者 | 86 の `save` で差分と検査値を確かめ、`--apply --expect` で保存する。`confirm` の値があれば `--yes` も付ける |
 | 92 | 利用者 | `install.sh --profile`（新しいプロファイル）か `install.sh`（使っているプロファイル）で導入する。`install.sh` は 48 で検査をやり直すため、保存した後に手で書き換えた値にも同じ基準が働く |
@@ -337,7 +356,7 @@
 
 | # | 分類 | 構成要素 | 導入先 | 役割 |
 |---|---|---|---|---|
-| 98 | スキル | `skills/sandbox-allow/scripts/publish.sh` | 3 と同じ | `push` は、現在のブランチを同じ名前で `origin` に push する。`pr` は、現在のブランチから `gh pr create` で PR を作る。どちらも、先に 10.2 の検査を行う。検査に通らないときは、`result: refused`、理由、利用者が `!` で実行する 1 行（`user_command:`）を出す。標準の設定は、前に `sh` を付けず、パス（`~/.claude/skills/sandbox-allow/scripts/publish.sh push`）で実行する。`sh` で始まる `sandbox.excludedCommands` のパターンを、43 はすべてのスキルのスクリプトに一致しうるものとみなし、それらをすべて拒否するためである |
+| 98 | スキル | `skills/sandbox-allow/scripts/publish.sh` | 3 と同じ | `push` は、現在のブランチを同じ名前で `origin` に push する。`pr` は、現在のブランチから `gh pr create` で PR を作る。どちらも、先に 10.2 の検査を行う。検査に通らないときは、`result: refused`、理由、利用者の承認を得て `run-approved.sh` で呼ぶ 1 行（`user_command:`）を出す。理由が本文のファイルについてのときは、Claude は代わりにファイルを直す。98 は最初の理由で止まるため、Claude は、理由によらず、呼ぶ前に本文のファイルとフックを確かめ、フックを解説する（`rules/sandbox.md`）。標準の設定は、前に `sh` を付けず、パス（`~/.claude/skills/sandbox-allow/scripts/publish.sh push`）で実行する。`sh` で始まる `sandbox.excludedCommands` のパターンを、43 はすべてのスキルのスクリプトに一致しうるものとみなし、それらをすべて拒否するためである |
 | 99 | テスト | `tests/test_publish.sh` | 導入しない | 引数を記録する偽の `git` と `gh` で、98 が実行するコマンドの形と、10.2 の検査に通らないときに何も実行しないことを確かめる |
 
 ### 10.2 検査
@@ -348,7 +367,7 @@
 | 101 | リポジトリの設定のファイル（`config` と、あれば `config.worktree`）に、次のキーしかない: `core.repositoryformatversion`、`core.filemode`、`core.bare`、`core.logallrefupdates`、`core.ignorecase`、`core.precomposeunicode`、`core.symlinks`、`extensions.worktreeconfig`、`user.name`、`user.email`、`remote.<name>.url`、`remote.<name>.fetch`、`remote.<name>.gh-resolved`、`remote.<name>.prune`、`remote.<name>.tagopt`、`branch.<name>.remote`、`branch.<name>.merge`、`branch.<name>.rebase`、`branch.<name>.description`、`branch.<name>.vscode-merge-base`、`branch.<name>.github-pr-owner-number`、`submodule.<name>.url`、`submodule.<name>.active`、`pull.rebase`、`pull.ff`、`fetch.prune`。`core.bare` が `false` である | `push`、`pr` | `core.sshCommand`、`core.fsmonitor`、`credential.helper`、`include.path`、`url.<base>.insteadOf`、`remote.<name>.pushurl` などのキーは、コマンドを動かすか送り先を変える。一覧にないキーは断るため、Git があとで足すキーも断る |
 | 102 | `origin` の URL と push の URL が、`https://github.com/<owner>/<repo>`、`git@github.com:<owner>/<repo>`、`ssh://git@github.com/<owner>/<repo>` のどれか（`.git` はあってもなくてもよい） | `push`、`pr` | ローカルのパスや `ext::` の URL は、サンドボックスの外で書き込むかコマンドを動かす。標準の設定が接続を許すのは github.com だけである |
 | 103 | HEAD がブランチで、その名前が `^[A-Za-z0-9][A-Za-z0-9._/-]*$` に合う。`push` では、`main`、`master`、`develop`、`refs/remotes/origin/HEAD` が指すブランチでない | `push`、`pr` | `+` や `-` で始まる名前は、force の refspec やオプションとして読まれうる。保護されたブランチへの push は利用者が行う。`pr` はこれらの名前を断らない。`develop` から `main` への PR を作れるようにするためである |
-| 104 | `core.hooksPath` が設定されておらず、`hooks/pre-push` がなく、追跡されている `.gitattributes` のどれにも `filter=lfs` がない | `push` | 作業ツリーの中のフックはサンドボックスの中から書き換えられるため、フックをサンドボックスの外で動かさない。pre-push フックや Git LFS が必要なリポジトリは、利用者が push する |
+| 104 | `core.hooksPath` が設定されておらず、`hooks/pre-push` がなく、追跡されている `.gitattributes` のどれにも `filter=lfs` がない | `push` | 作業ツリーの中のフックはサンドボックスの中から書き換えられるため、フックをサンドボックスの外で動かさない。pre-push フックや Git LFS が必要なリポジトリは、利用者の承認を得て `run-approved.sh` で push するか、利用者が push する |
 | 105 | リポジトリ、設定、転送を変える `GIT_*` の環境変数を外し、`core.hooksPath=/dev/null`、`core.fsmonitor=false`、`protocol.file.allow=never`、`protocol.ext.allow=never`、`safe.bareRepository=explicit` を付けて、`git push --no-verify --set-upstream origin refs/heads/<branch>:refs/heads/<branch>` を実行する | `push` | フックも転送もコマンドを動かさず、refspec に `+` がないため force にならない。fast-forward でない push をリモートが断ったときの rebase と force の push は、利用者が行う |
 | 106 | `--base`、`--title`、`--body-file` がそれぞれ 1 回ずつあり、ほかには `--draft` しかない。base は 103 の形に合い、255 文字以下で、現在のブランチと違う。題名は 1〜256 文字で、制御文字を含まない。本文のファイルは、作業ツリーの最上位の下にある通常のファイルで、パスにシンボリックリンクを含まず、リンクの数が 1 で、65536 バイト以下である。相対パスは、シンボリックリンクを解いた今のディレクトリを基準にする | `pr` | `gh` はサンドボックスの外で動くため、作業ツリーの外のファイル、シンボリックリンク、ハードリンクを本文にすると、サンドボックスが読めないファイルを公開しうる |
 | 107 | `GH_REPO` と `GH_HOST` を外し、`gh pr create --repo <owner>/<repo> --base <base> --head <branch> --title <title> --body-file <path>`（指定があれば `--draft` も）を実行する。`<owner>/<repo>` は 102 の URL から取る | `pr` | PR の送り先を `origin` のリポジトリにする |
@@ -357,3 +376,44 @@
 制限 82 と同じく、98 が `git` と `gh` を探す `PATH` には、書き換えられる場所がないことを前提にする。
 扱うのは github.com のリポジトリだけである。サンドボックスの中で作ったリポジトリからも、利用者の認証情報で書き込める GitHub のどのリポジトリにも push し PR を作れる。ただし、載せられるのはサンドボックスが読めるデータだけである。
 Claude Code が、`sandbox.excludedCommands` と `permissions.allow` にある 98 の形を承認の確認なしに実行することは、確かめられていない。導入した後に確かめる。auto mode で `Denied by PermissionRequest hook` で拒否されたら、確認なしでは実行されていない。
+
+## 11. 利用者の承認を得て実行する
+
+サンドボックスの中で実行できないコマンドがあり、`permissions.deny` が意図して拒否するコマンドもある。auto mode の分類器が、作業に必要なコマンドを拒否することもある（4.6）。これまで Claude は、これらを `!` で実行するよう利用者に頼んでいた。Remote Control では、`!` は実行されずメッセージとして Claude に届くため、利用者は手元のターミナルに戻る必要があった。承認プロンプトは Remote Control に届く。そこで、`run-approved.sh` が 1 つのコマンドを受け取り、実行の前に Claude Code が利用者に確かめる。
+
+これは、原則 3 のただ 1 つの例外である。何度も出るプロンプトは、読まずに承認されるようになる。そのため例外を 1 つのスクリプトに限り、Claude は、ほかの方法で実行できないコマンドと、分類器に拒否され、作業に必要な Bash のコマンドだけを、会話で解説したうえでこれで呼ぶ。ほかはすべて、原則 3 の 2 種類のままにする。
+
+### 11.1 構成要素
+
+| # | 分類 | 構成要素 | 導入先 | 役割 |
+|---|---|---|---|---|
+| 108 | スキル | `skills/sandbox-allow/scripts/run-approved.sh` | 3 と同じ | `--` の後の 1 つのコマンドを、シェルで解釈し直さずに今のディレクトリで実行する。シェル、インタープリター、`permissions.deny` が拒否するものを含め、どのコマンドも受け付ける。出力と終了コードは、コマンドのものである。ほかのファイルを読み込まないため、スクリプトの場所を求める処理（4.5）の写しを持たない |
+| 109 | 設定 | `config/base.json` の `sandbox.excludedCommands` と `permissions.ask` | `~/.claude/settings.json` に重ねる | パターンは 1 つずつで、`~/.claude/skills/sandbox-allow/scripts/run-approved.sh *` である。前者でサンドボックスの外で動き、後者で auto mode でもどの呼び出しにも承認プロンプトが出る。Claude Code は allow より先に ask を評価するため、allow の規則があってもプロンプトはなくならない |
+| 110 | テスト | `tests/test_run_approved.sh` | 導入しない | 一時ディレクトリの無害なコマンドで、108 がコマンドをそのまま実行することと、使い方の誤りのときやファイルを確かめられないときに何も実行しないことを確かめる |
+
+2026-12-27 に macOS で、同じ 2 つの設定に置いた使い捨てのスクリプトを使い、auto mode でフックを止めた状態で、承認プロンプトが Remote Control に届くこと、承認した呼び出しがサンドボックスの外で動くこと、拒否した呼び出しが動かないことを確かめた。
+
+### 11.2 実行の前に確かめること
+
+| # | 確かめること | 満たさないとき | 理由 |
+|---|---|---|---|
+| 111 | `--what` と `--impact` が 1 回ずつあり、空白だけでない。知らない引数と重なる引数がなく、`--` とコマンドが続く。コマンドが `-` で始まらない | 使い方を示し、終了コード 2 で終える | 利用者は、要約と影響範囲をプロンプトで読む |
+| 112 | コマンドに照合するファイルがあるとき、`--sha256` があり、実行の直前のファイルの SHA-256 と等しい | 理由を示し、終了コード 1 で終える。ファイルを読めないときと、値を計算できないときも同じである | プロンプトが出ている間に書き換えられても、動くファイルを Claude が解説したものに限る |
+| 113 | コマンドに照合するファイルがないとき、`--sha256` がない | 理由を示し、終了コード 1 で終える | 値があると、何かを照合したように見える |
+
+照合するファイルは、実在する通常のファイルで、多くても 1 つである。コマンドの最初の語が `/` を含み、ファイル名がインタープリターの名前でないときは、そのファイルである（`./gradlew`）。最初の語のファイル名がインタープリターの名前のときは、後の引数のうち、実在する通常のファイルを指す最初のものである（`sh x.sh` の `x.sh`）。そのような引数のない `sh -c '...'` には、照合するファイルがない。
+インタープリターの名前は、`sh`、`bash`、`zsh`、`dash`、`ksh`、`fish`、`python`、`python3`（`python3.12` のような版の付いた名前も含む）、`node`、`bun`、`deno`、`ruby`、`perl`、`osascript` である。
+
+### 11.3 限界
+
+| # | 限界 | 影響 |
+|---|---|---|
+| 114 | 承認したコマンドには、ファイルと通信の制限がない | 利用者ができることは何でもできる。確かめるのは利用者の承認だけである |
+| 115 | 照合してから実行するまでの短い間の書き換えと、照合するファイルが呼び出す別のファイルの書き換えは防げない | ほかのプロセスや、裏で動くコマンドが、実行される内容を変えうる |
+| 116 | 設定ファイルから処理を読むコマンド（`make`、`npm run`）と、別のコマンドを包むコマンド（`env`、`sudo`）の中身は照合しない | `env sh x.sh` に渡したスクリプトは、`--sha256` なしで動く |
+| 117 | 一覧にない名前のインタープリターと、`python3` のほかの版の付いた名前（`perl5.34` など）は、インタープリターとして扱わない | それらに渡したスクリプトは、`--sha256` なしで動く |
+| 118 | 照合するファイルは、引数だけから選ぶ。スクリプトの前のオプションに渡したファイル（`pipefail` というファイルがあるときの `bash -o pipefail x.sh`、`node -r a.js b.js`）は、スクリプトの代わりに選ばれる。インタープリターが `PATH` から見つけるスクリプト（`PATH` にだけあるときの `sh x.sh`）は選ばれない | スクリプトが照合されずに動きうる。ルールで、インタープリターのすぐ後にスクリプトのパスを書くことにしている |
+| 119 | 要約と影響範囲は Claude が書くもので、正しいかどうかをスクリプトは確かめない | 利用者は、コマンドそのものと会話の解説から判断する |
+| 120 | `shasum`、`sha256sum` と、コマンドそのものは、セッションの `PATH` から探す | 制限 82 と同じく、この `PATH` に書き換えられる場所がないことを前提にする |
+| 121 | 承認プロンプトが出たかどうかを、スクリプトは確かめられない | `sandbox.excludedCommands` の規則を残して `permissions.ask` の規則だけを除くと、権限のモードが決めるため、auto mode ではプロンプトなしで動きうる。`sh install.sh` で規則が戻る |
+| 122 | Claude への制限を変える操作を断らない。設定、スキルとルール、プロファイル、MCP サーバーの登録の書き換えであり、`allow.sh add`、`install.sh`、`apply-list.sh`、`profile.sh save` を含む | Claude がこの方法で呼ぶことは、書き込まない形も含めて、ルールで禁じている（原則 2）。利用者は、そのような呼び出しを拒否する |

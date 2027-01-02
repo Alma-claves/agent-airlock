@@ -44,6 +44,7 @@ sandbox.credentials.envVars .sandbox.credentials.envVars|length
 sandbox.network.allowedDomains .sandbox.network.allowedDomains|length
 sandbox.excludedCommands .sandbox.excludedCommands|length
 permissions.allow .permissions.allow|length
+permissions.ask .permissions.ask|length
 permissions.deny .permissions.deny|length
 hooks.PostToolUseFailure .hooks.PostToolUseFailure|length
 hooks.PermissionRequest .hooks.PermissionRequest|length
