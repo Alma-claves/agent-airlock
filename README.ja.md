@@ -25,7 +25,7 @@ Claude Code は v2.1.314 以降が必要です。OS ごとの対応と、事前�
 ## 導入
 
 ```bash
-git clone https://github.com/Alma-claves/agent-airlock.git
+git clone https://github.com/almetta-flannel/agent-airlock.git
 cd agent-airlock
 
 sh install.sh --list-profiles            # 選べるプロファイルを確かめる
