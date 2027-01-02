@@ -4,6 +4,8 @@ This file records the changes that matter to users, by version. For how to write
 
 ## Unreleased
 
+## 0.4.0 - 2027-01-02
+
 ### Added
 
 - `run-approved.sh` of the `sandbox-allow` skill, which runs one command outside the sandbox after you approve it in the approval prompt. It also works from Remote Control, where `!` does not. A command that `permissions.deny` blocks can run this way too. When the command runs a file, it is compared with its SHA-256 first. Run `sh install.sh` to get it
